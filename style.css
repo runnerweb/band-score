@@ -443,3 +443,11 @@ input::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
 /* 앱 화면은 손가락으로 확대되지 않게 (스크롤은 그대로). 악보 확대는 뷰어가 따로 처리 */
 html{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{overflow-x:hidden}
+
+/* 음원-악보 동기화 */
+.afollow{display:flex;align-items:center;gap:10px}
+.afollow .vbtn{flex:none}
+.afollow .vbtn.on{background:var(--red);border-color:var(--red);color:#fff}
+.afollow .ainfo{flex:1;min-width:0}
+.amark.now span{color:var(--red)}
+.amark.now span::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--red);margin-right:6px;vertical-align:middle}

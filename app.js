@@ -879,11 +879,13 @@ function curChip() {
     const last = V.page + V.spread - 1;
     for (const m of ms) if (m.page <= last) cur = m;
   }
+  // 음원이 악보를 넘기는 중이면 음원 위치의 구간을 표시 (마지막 쪽처럼 끝까지 스크롤이 안 되는 경우)
+  if (typeof A !== 'undefined' && A.followMark && audioReady() && !AU.paused && S.cfg.audioFollow !== false && !LOCK) cur = ms.find(m => m.id === A.followMark) || cur;
   for (const c of $$('#vChips .chip')) c.classList.toggle('cur', !!cur && c.dataset.mk === cur.id);
 }
 stage.addEventListener('scroll', debounce(curChip, 80), { passive: true });
 
-async function jumpToMark(id, remote = false) {
+async function jumpToMark(id, remote = false, fromAudio = false) {
   const m = marksOf(V.song).find(x => x.id === id);
   if (!m || !V.doc) return;
   $('#marksPanel').hidden = true;
@@ -903,7 +905,11 @@ async function jumpToMark(id, remote = false) {
   if (t) { t.classList.remove('hit'); void t.offsetWidth; t.classList.add('hit'); }
   for (const c of $$('#vChips .chip')) c.classList.toggle('cur', c.dataset.mk === id);
   if (!remote) { V.navMark = id; navOut(); }
-  if (!remote && m.t != null && audioReady() && !AU.paused) AU.currentTime = m.t;
+  if (!remote && !fromAudio && m.t != null && audioReady()) {
+    // 구간을 누르면 음원도 그 지점으로 (멈춰 있으면 위치만 옮긴다)
+    if (A.loop && (m.t < (A.a || 0) || (A.b != null && m.t >= A.b))) { A.loop = false; A.loopMark = null; }
+    A.followMark = m.id; AU.currentTime = m.t; renderAudio();
+  }
 }
 
 function startPlacing() {
@@ -981,7 +987,7 @@ $('#mkDel').addEventListener('click', async () => {
 const AU = new Audio();
 AU.preload = 'auto';
 try { AU.preservesPitch = true; AU.webkitPreservesPitch = true; } catch (_) {}
-const A = { songId: null, url: null, a: null, b: null, loop: false, loopMark: null, raf: 0, loading: false };
+const A = { songId: null, url: null, a: null, b: null, loop: false, loopMark: null, raf: 0, loading: false, followMark: null };
 let seeking = false;
 const fmt = t => { if (!isFinite(t) || t < 0) t = 0; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; };
 const fmt1 = t => `${fmt(t)}.${Math.floor((t % 1) * 10)}`;
@@ -992,7 +998,7 @@ function audioReset() {
   if (A.url) { URL.revokeObjectURL(A.url); A.url = null; }
   AU.removeAttribute('src');
   try { AU.load(); } catch (_) {}
-  Object.assign(A, { songId: null, a: null, b: null, loop: false, loopMark: null });
+  Object.assign(A, { songId: null, a: null, b: null, loop: false, loopMark: null, followMark: null });
   $('#aCur').textContent = '0:00'; $('#aSeek').value = 0;
   $('#aMini').hidden = true;
 }
@@ -1042,10 +1048,18 @@ function renderAudio() {
   $('#aLoopInfo').textContent = lm ? `'${lm.label}' 구간 반복 중 (${fmt1(A.a)} ~ ${A.b != null ? fmt1(A.b) : '끝'})`
     : A.loop ? `${fmt1(A.a || 0)} ~ ${A.b != null ? fmt1(A.b) : '끝'} 반복 중`
     : 'A·B 지점을 찍으면 그 사이만 되풀이합니다.';
+  const fo = S.cfg.audioFollow !== false;
+  $('#aFollow').textContent = fo ? '악보 자동 넘김 켬' : '악보 자동 넘김 끔';
+  $('#aFollow').classList.toggle('on', fo);
   const ms = sortedMarks();
+  const linked = ms.filter(m => m.t != null).length;
+  $('#aFollowInfo').textContent = !ms.length ? '악보에 구간을 표시하고 시간을 연결하면, 재생할 때 악보가 자동으로 넘어갑니다.'
+    : !linked ? '아래 구간마다 [지금]으로 시간을 연결하면 재생할 때 악보가 자동으로 넘어갑니다.'
+    : LOCK ? '리더를 따라가는 중이라 내 음원으로는 악보를 넘기지 않습니다.'
+    : `구간 ${linked}/${ms.length}개 연결됨 · 악보 칩을 누르면 음원도 그 지점으로 갑니다.`;
   $('#aMarks').innerHTML = ms.length
     ? '<p class="ainfo">구간 연결: 노래가 그 구간에 왔을 때 [지금]을 누르세요.</p>' + ms.map(m => `
-      <div class="amark" data-mk="${esc(m.id)}">
+      <div class="amark${A.followMark === m.id ? ' now' : ''}" data-mk="${esc(m.id)}">
         <span>${esc(m.label)}<i>${m.t != null ? fmt1(m.t) : '시간 없음'}</i></span>
         <button class="vbtn" data-a="set" aria-label="${esc(m.label)}에 지금 위치 연결">지금</button>
         <button class="vbtn" data-a="go" ${m.t == null ? 'disabled' : ''} aria-label="${esc(m.label)}부터 재생">▶</button>
@@ -1053,8 +1067,22 @@ function renderAudio() {
       </div>`).join('')
     : '<p class="ainfo">악보에 구간(Verse, Chorus…)을 표시해 두면 구간마다 음원 시간을 연결해 "코러스만 반복"을 할 수 있습니다.</p>';
 }
+/* 음원 위치에 맞춰 악보 넘기기: 연결된 시간을 지나면 그 구간으로 이동 */
+function audioFollow() {
+  if (!audioReady() || !V.open) return;
+  const now = AU.currentTime + 0.05;
+  let cur = null;
+  for (const m of marksOf(V.song)) if (m.t != null && m.t <= now && (!cur || m.t >= cur.t)) cur = m;
+  const id = cur ? cur.id : null;
+  if (id === A.followMark) return;
+  A.followMark = id;
+  for (const el of $$('#aMarks .amark')) el.classList.toggle('now', el.dataset.mk === id);
+  if (!cur || seeking || S.cfg.audioFollow === false || LOCK || V.inking || V.placing) return;
+  jumpToMark(id, false, true);
+}
 function audioTick() {
   if (A.loop && A.b != null && AU.currentTime >= A.b) AU.currentTime = A.a || 0;
+  audioFollow();
   if (!seeking) {
     $('#aCur').textContent = fmt(AU.currentTime);
     if (AU.duration) $('#aSeek').value = Math.round(AU.currentTime / AU.duration * 1000);
@@ -1104,6 +1132,12 @@ $('#vAudio').addEventListener('click', async () => {
   if (!p.hidden && V.song && V.song.audio) audioLoad(V.song);
 });
 $('#aPlay').addEventListener('click', audioToggle);
+$('#aFollow').addEventListener('click', () => {
+  S.cfg.audioFollow = S.cfg.audioFollow === false; DB.put('kv', S.cfg, 'cfg');
+  if (S.cfg.audioFollow) A.followMark = null; // 켜는 순간 지금 구간으로 맞춘다
+  renderAudio(); audioFollow();
+  toast(S.cfg.audioFollow ? '재생 위치에 맞춰 악보를 넘깁니다' : '악보 자동 넘김을 껐습니다');
+});
 $('#aMini').addEventListener('click', () => AU.pause());
 $('#aBack').addEventListener('click', () => { if (audioReady()) AU.currentTime = Math.max(0, AU.currentTime - 5); });
 $('#aFwd').addEventListener('click', () => { if (audioReady()) AU.currentTime = Math.min(AU.duration || 0, AU.currentTime + 5); });
@@ -1138,7 +1172,7 @@ $('#aMarks').addEventListener('click', async e => {
     if (!audioReady()) return toast('먼저 재생을 눌러 음원을 들으면서 연결하세요');
     const t = Math.round(AU.currentTime * 10) / 10;
     V.song.marks = marksOf(V.song).map(x => (x.id === m.id ? { ...x, t } : x));
-    renderAudio(); toast(`'${m.label}'을(를) ${fmt1(t)}에 연결했습니다`);
+    A.followMark = m.id; renderAudio(); toast(`'${m.label}'을(를) ${fmt1(t)}에 연결했습니다`);
     await saveSong(V.song);
     return;
   }
