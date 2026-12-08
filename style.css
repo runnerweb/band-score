@@ -385,7 +385,7 @@ dialog .row-btns{margin-top:6px;padding-top:16px;border-top:1px solid var(--line
 }
 
 /* 리더 잠금: 다른 멤버가 리더일 때 모든 조작을 막는다 */
-.lockov{position:fixed;inset:0;z-index:45;touch-action:none;-webkit-user-select:none;user-select:none;display:flex;align-items:flex-end;justify-content:center;padding:0 12px calc(20px + var(--safe-b))}
+.lockov{position:fixed;inset:0;z-index:45;pointer-events:none;touch-action:none;-webkit-user-select:none;user-select:none;display:flex;align-items:flex-end;justify-content:center;padding:0 12px calc(20px + var(--safe-b))}
 .lockov[hidden]{display:none}
 .lockbadge{display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center;text-align:left;background:#141518f2;color:#fff;border:1px solid #e5383b55;border-radius:18px;padding:12px 18px 12px 14px;font-size:15px;font-weight:600;
   box-shadow:0 0 0 1px #00000080,0 16px 40px -8px #000,0 0 30px -10px var(--red);pointer-events:none;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
@@ -405,3 +405,14 @@ body.locked #toast{bottom:calc(100px + var(--safe-b))}
 .zoomctl #zVal{min-width:60px;font-size:13.5px}
 .zoomctl button:disabled{opacity:.35;cursor:default}
 #inkBar [data-tool=hand].on{background:#f3f1ec;color:#111}
+
+/* 잠긴 멤버: 악보 확대·이동만 */
+#stage.locked{touch-action:none}
+#stage.locked.zoomed{cursor:grab}
+.lockzoom{grid-column:1/-1;justify-self:center;margin-top:10px;pointer-events:auto;background:#ffffff0b;border:1px solid #ffffff17}
+.lockzoom button{color:#f3f1ec;min-height:36px}
+
+/* 선 두께 */
+.sizes button{min-width:40px;display:grid;place-items:center}
+.sizes i{display:block;width:var(--d);height:var(--d);border-radius:50%;background:currentColor}
+.sizes button.on{background:#f3f1ec;color:#111}
