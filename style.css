@@ -439,3 +439,7 @@ input::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
 .vzoom button{min-height:34px}
 .vzoom #vzVal.on{background:#f3f1ec;color:#111}
 .tools .vzoom{margin-left:0}
+
+/* 앱 화면은 손가락으로 확대되지 않게 (스크롤은 그대로). 악보 확대는 뷰어가 따로 처리 */
+html{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{overflow-x:hidden}

@@ -1638,7 +1638,8 @@ addEventListener('drop', e => {
   // 전체화면을 지원하지 않거나(아이폰) 이미 홈 화면 앱이면 전체화면 버튼은 필요 없다
   { const el = document.documentElement; $('#vFull').hidden = STANDALONE || !(el.requestFullscreen || el.webkitRequestFullscreen); }
   // 악보 화면에서 두 손가락 확대가 앱 화면 전체를 확대하지 않게 (iOS Safari)
-  for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => { if (V.open) e.preventDefault(); }, { passive: false });
+  // 앱 화면 자체는 확대되지 않게 (악보 확대는 앱이 따로 처리). iOS Safari는 viewport 설정을 무시하므로 제스처를 막는다
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
   // 브라우저가 저장 공간이 부족할 때 악보를 지우지 않도록 요청
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (_) {}
   if (DB.isMemory()) toast('이 브라우저는 저장을 허용하지 않아, 닫으면 악보가 사라집니다', 5000);
