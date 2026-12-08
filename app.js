@@ -357,8 +357,9 @@ async function drawPage(box, tok) {
   if (tok !== V.token || rt !== box._rt) return;
   const cssW = parseFloat(box.style.width), cssH = parseFloat(box.style.height);
   const base = page.getViewport({ scale: 1 });
-  let s = (cssW / base.width) * Math.min(devicePixelRatio || 1, V.mode === 'width' ? 2 : 3);
-  const maxPx = 12e6;
+  // 화면의 실제 픽셀 밀도(폰은 3~4.5배)만큼 그려야 선명하다. 낮은 밀도 화면도 1.5배로 그려 글자를 또렷하게.
+  let s = (cssW / base.width) * Math.min(Math.max(devicePixelRatio || 1, 1.5), 4);
+  const maxPx = 16e6; // iOS 캔버스 한도(약 1,670만 픽셀) 안쪽
   if (base.width * base.height * s * s > maxPx) s = Math.sqrt(maxPx / (base.width * base.height));
   const vp = page.getViewport({ scale: s });
   const cv = document.createElement('canvas'); cv.className = 'pdf';
@@ -400,7 +401,13 @@ async function render() {
     const boxes = vps.map(([p, vp]) => makeBox(p, Math.floor(w), Math.floor(w * vp.height / vp.width)));
     stage.replaceChildren(...boxes);
     stage.scrollTop = V.page > 1 ? boxes[V.page - 1].offsetTop - 8 : 0;
-    io = new IntersectionObserver(ents => { for (const en of ents) if (en.isIntersecting) drawPage(en.target, tok); }, { root: stage, rootMargin: '150% 0px' });
+    // 화면 근처 페이지만 고해상도로 그리고, 멀어진 페이지는 메모리를 비운다(폰 메모리 보호)
+    io = new IntersectionObserver(ents => {
+      for (const en of ents) {
+        if (en.isIntersecting) drawPage(en.target, tok);
+        else if (en.target.dataset.done) { delete en.target.dataset.done; en.target._rt = (en.target._rt || 0) + 1; const c = document.createElement('canvas'); c.className = 'pdf'; en.target.querySelector('.pdf').replaceWith(c); }
+      }
+    }, { root: stage, rootMargin: '150% 0px' });
     boxes.forEach(b => io.observe(b));
   }
   stage.classList.toggle('zoomed', V.zoom > 1);
@@ -628,7 +635,7 @@ $('#inkUndo').addEventListener('click', () => {
 function drawInk(box) {
   const cv = box.querySelector('.ink');
   const w = parseFloat(box.style.width), h = parseFloat(box.style.height);
-  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const dpr = Math.min(devicePixelRatio || 1, 3);
   if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const ctx = cv.getContext('2d');
   ctx.clearRect(0, 0, cv.width, cv.height);
