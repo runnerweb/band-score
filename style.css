@@ -424,3 +424,6 @@ body.inking #toast.on{transform:translate(-50%,0)}
 
 /* 버튼은 두 번 탭 확대 판정을 하지 않게 해서, 필기 직후 바로 눌러도 반응하게 한다 */
 button,.btn,.vbtn,label,select,input,.inkbar,.inkbar *{touch-action:manipulation}
+
+/* 셋리스트 제목이 비어 있으면 입력 칸임이 보이게 */
+.title-in:placeholder-shown{border-color:var(--line-2)!important;background:var(--bg-2)!important;font-size:18px;font-weight:600}

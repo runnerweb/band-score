@@ -180,7 +180,7 @@ function renderSets() {
     $('#setsEmpty').hidden = S.sets.length > 0;
     return;
   }
-  if (document.activeElement !== $('#setName')) $('#setName').value = open.name;
+  if (document.activeElement !== $('#setName')) $('#setName').value = open.id === freshSet ? '' : open.name;
   $('#setSongs').innerHTML = open.songIds.map((id, i) => {
     const s = songById(id);
     return `<li class="row" data-i="${i}">
@@ -192,11 +192,12 @@ function renderSets() {
   }).join('');
   $('#setSongsEmpty').hidden = open.songIds.length > 0;
 }
+let freshSet = null; // 방금 만든 셋리스트: 제목 칸을 비워 안내 문구를 보여준다(제목을 안 적으면 날짜 이름을 그대로 쓴다)
 $('#newSet').addEventListener('click', async () => {
   const d = new Date();
   const set = { id: uid(), name: `${d.getMonth() + 1}월 ${d.getDate()}일 합주`, songIds: [], updated: Date.now(), synced: false };
   S.sets.push(set);
-  S.openSetId = set.id;
+  S.openSetId = set.id; freshSet = set.id;
   await saveSet(set);
   renderSets();
   pickSongs();
@@ -207,8 +208,8 @@ $('#setList').addEventListener('click', e => {
   if (b.dataset.act === 'play') playSet(id, 0);
   else { S.openSetId = id; renderSets(); }
 });
-$('#setBack').addEventListener('click', () => { S.openSetId = null; renderSets(); });
-$('#setName').addEventListener('change', async e => { const s = setById(S.openSetId); if (!s) return; s.name = e.target.value.trim() || s.name; await saveSet(s); });
+$('#setBack').addEventListener('click', () => { S.openSetId = null; freshSet = null; renderSets(); });
+$('#setName').addEventListener('change', async e => { const s = setById(S.openSetId); if (!s) return; const v = e.target.value.trim(); if (v) { s.name = v; freshSet = null; await saveSet(s); } });
 $('#setPlay').addEventListener('click', () => playSet(S.openSetId, 0));
 $('#setDel').addEventListener('click', async () => {
   const s = setById(S.openSetId); if (!s) return;
