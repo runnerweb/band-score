@@ -298,6 +298,7 @@ async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = 
   if (V.inking) setInking(false);
   stopPlacing();
   if (A.songId && A.songId !== id) audioReset();
+  if (!V.song || V.song.id !== id) V.zoom = 1;
   V.song = song; V.doc = doc; V.set = set; V.idx = idx; V.undo = [];
   V.page = Math.min(Math.max(1, page), doc.numPages);
   V.ink = { band: (await DB.get('ink', id + '|band')) || {}, me: (await DB.get('ink', id + '|me')) || {} };
@@ -509,7 +510,7 @@ stage.addEventListener('pointerup', e => {
     stopPlacing();
     return openMarkDlg(null, { page: +box.dataset.p, y: Math.round(Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) * 1e4) / 1e4 });
   }
-  if (V.mode === 'page' && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) return dx < 0 ? next() : prev();
+  if (V.zoom === 1 && V.mode === 'page' && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) return dx < 0 ? next() : prev();
   if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 500) {
     const r = stage.getBoundingClientRect();
     const fx = (e.clientX - r.left) / r.width;
@@ -606,7 +607,6 @@ function setInking(on) {
   } else {
     showChrome(true);
     if (V.tool === 'hand') $('#inkBar [data-tool=pen]').click();
-    if (V.zoom !== 1) { V.zoom = 1; if (V.doc) render(); }
   }
   if (typeof renderAudio === 'function') renderAudio();
   updateChrome();
@@ -743,12 +743,13 @@ let inkAbort = () => {};
 const ZMIN = 1, ZMAX = 4;
 function updateZoomUi() {
   const t = Math.round(V.zoom * 100) + '%';
-  $('#zVal').textContent = $('#lzVal').textContent = t;
-  $('#zOut').disabled = $('#lzOut').disabled = V.zoom <= ZMIN;
-  $('#zIn').disabled = $('#lzIn').disabled = V.zoom >= ZMAX;
+  $('#zVal').textContent = $('#lzVal').textContent = $('#vzVal').textContent = t;
+  $('#zOut').disabled = $('#lzOut').disabled = $('#vzOut').disabled = V.zoom <= ZMIN;
+  $('#zIn').disabled = $('#lzIn').disabled = $('#vzIn').disabled = V.zoom >= ZMAX;
+  $('#vzVal').classList.toggle('on', V.zoom > 1);
   $('#lockZoom').hidden = !V.open;
 }
-const canZoom = () => V.inking || !!LOCK;
+const canZoom = () => V.open;
 const redrawZoomed = debounce(() => {
   if (!V.doc) return;
   const r = stage.getBoundingClientRect();
@@ -783,6 +784,9 @@ function setZoom(z, cx, cy) {
 $('#zIn').addEventListener('click', () => setZoom(V.zoom >= 2 ? V.zoom + 1 : V.zoom + 0.5));
 $('#zOut').addEventListener('click', () => setZoom(V.zoom > 2 ? V.zoom - 1 : V.zoom - 0.5));
 $('#zVal').addEventListener('click', () => setZoom(V.zoom > 1 ? 1 : 2));
+$('#vzIn').addEventListener('click', () => setZoom(V.zoom >= 2 ? V.zoom + 1 : V.zoom + 0.5));
+$('#vzOut').addEventListener('click', () => setZoom(V.zoom > 2 ? V.zoom - 1 : V.zoom - 0.5));
+$('#vzVal').addEventListener('click', () => setZoom(V.zoom > 1 ? 1 : 2));
 $('#lzIn').addEventListener('click', () => setZoom(V.zoom >= 2 ? V.zoom + 1 : V.zoom + 0.5));
 $('#lzOut').addEventListener('click', () => setZoom(V.zoom > 2 ? V.zoom - 1 : V.zoom - 0.5));
 $('#lzVal').addEventListener('click', () => setZoom(V.zoom > 1 ? 1 : 2));
@@ -796,9 +800,12 @@ const G = { pts: new Map(), g: null };
 const gMid = () => { const a = [...G.pts.values()]; return a.length > 1 ? { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2, d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) } : { x: a[0].x, y: a[0].y, d: 0 }; };
 stage.addEventListener('pointerdown', e => {
   if (!canZoom()) return;
-  const panOnly = !!LOCK || V.tool === 'hand' || (e.pointerType === 'touch' && V.penSeen);
-  if (e.pointerType !== 'touch' && !panOnly && !G.g) return; // 펜, 마우스는 그대로 그린다
+  const normal = !V.inking && !LOCK;
+  const panOnly = !!LOCK || (V.inking && (V.tool === 'hand' || (e.pointerType === 'touch' && V.penSeen)));
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (!normal && e.pointerType !== 'touch' && !panOnly && !G.g) return; // 필기 중 펜, 마우스는 그대로 그린다
   G.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  G.moved = false;
   if (G.g || panOnly || G.pts.size >= 2) {
     e.stopPropagation(); e.preventDefault();
     if (G.pts.size >= 2) inkAbort();
@@ -809,8 +816,18 @@ stage.addEventListener('pointerdown', e => {
 }, true);
 stage.addEventListener('pointermove', e => {
   if (!G.pts.has(e.pointerId)) return;
+  const last = G.pts.get(e.pointerId);
   G.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (!G.g) return;
+  if (!G.g) {
+    // 평소 보기에서 확대된 상태: 손가락 하나(또는 마우스)로 끌면 이동, 탭은 그대로 페이지 넘김
+    if (!V.inking && !LOCK && V.zoom > 1 && G.pts.size === 1 && (e.pointerType !== 'mouse' || e.buttons & 1)) {
+      const dx = e.clientX - last.x, dy = e.clientY - last.y;
+      stage.scrollLeft -= dx; stage.scrollTop -= dy;
+      if (Math.abs(dx) + Math.abs(dy) > 0) G.moved = true;
+      e.preventDefault();
+    }
+    return;
+  }
   e.stopPropagation(); e.preventDefault();
   const m = gMid();
   if (G.pts.size !== G.g.n) { G.g = { z0: V.zoom, d0: m.d, x: m.x, y: m.y, n: G.pts.size }; return; }
@@ -823,6 +840,7 @@ const gEnd = e => {
   if (G.g) { e.stopPropagation(); if (G.pts.size) { const m = gMid(); G.g = { z0: V.zoom, d0: m.d, x: m.x, y: m.y, n: G.pts.size }; } else G.g = null; }
 };
 stage.addEventListener('pointerup', gEnd, true);
+for (const t of ['touchstart', 'touchmove']) stage.addEventListener(t, e => { if (V.open && e.touches.length >= 2) e.preventDefault(); }, { passive: false });
 stage.addEventListener('pointercancel', gEnd, true);
 
 /* ---------- 구간 바로가기 ---------- */
@@ -1446,7 +1464,6 @@ function setLock(who) {
   if (!who) {
     if (was) {
       toast('리더가 풀려서 다시 자유롭게 쓸 수 있습니다');
-      if (V.zoom !== 1 && !V.inking) { V.zoom = 1; if (V.open && V.doc) render(); }
     }
     return;
   }

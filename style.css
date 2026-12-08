@@ -221,7 +221,7 @@ dialog .row-btns{margin-top:6px;padding-top:16px;border-top:1px solid var(--line
 /* ---------- 뷰어 ---------- */
 #viewer{position:fixed;inset:0;z-index:20;background:var(--stage);color:#eee;overscroll-behavior:none}
 #stage{position:absolute;inset:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#stage.page-mode{display:flex;align-items:center;justify-content:center;gap:10px;overflow:hidden;touch-action:pan-y pinch-zoom}
+#stage.page-mode{display:flex;align-items:center;justify-content:center;gap:10px;overflow:hidden;touch-action:none}
 #stage.width-mode{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:calc(122px + var(--safe-t)) 0 40vh 0}
 #stage.width-mode .pg{margin:0 auto 12px}
 .pg{position:relative;background:#fff;box-shadow:0 0 0 1px #ffffff0a,0 20px 50px -10px #000;flex:none;border-radius:2px}
@@ -431,3 +431,11 @@ button,.btn,.vbtn,label,select,input,.inkbar,.inkbar *{touch-action:manipulation
 /* iOS Safari: 날짜·시간 칸이 칸 밖으로 넘치거나 가운데 정렬되는 문제 */
 input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;text-align:left}
 input::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
+
+/* 뷰어 확대 */
+#stage.zoomed{touch-action:none}
+#stage.zoomed:not(.inking){cursor:grab}
+.vzoom{flex:none}
+.vzoom button{min-height:34px}
+.vzoom #vzVal.on{background:#f3f1ec;color:#111}
+.tools .vzoom{margin-left:0}
