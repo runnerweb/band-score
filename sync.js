@@ -21,15 +21,47 @@ const Sync = (() => {
     });
   }
 
+  /* 흔한 입력 실수를 바로잡는다: 대시보드 주소, 프로젝트 ID만 입력, /rest/v1 꼬리, 공백·따옴표 */
+  function normUrl(raw) {
+    let u = String(raw || '').trim().replace(/^["'<\s]+|["'>\s]+$/g, '');
+    const dash = u.match(/supabase\.com\/dashboard\/project\/([a-z0-9]{15,30})/i);
+    if (dash) return `https://${dash[1].toLowerCase()}.supabase.co`;
+    if (/^[a-z0-9]{15,30}$/i.test(u)) return `https://${u.toLowerCase()}.supabase.co`;
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    return u.replace(/\/(rest|auth|storage|realtime)\/v1.*$/i, '').replace(/[/?#]+$/, '');
+  }
+  function normKey(raw) {
+    return String(raw || '').replace(/^\s*(bearer\s+)?/i, '').replace(/\s+/g, '').replace(/^["']+|["']+$/g, '');
+  }
+  function explain(stage, e) {
+    const raw = (e && (e.message || e.toString())) || String(e);
+    let msg;
+    if (/secret key/i.test(raw) && stage === 'check') msg = raw;
+    else if (/invalid supabaseurl|invalid url/i.test(raw)) msg = 'Supabase URL 형식이 잘못되었습니다. https://xxxx.supabase.co 형태여야 합니다.';
+    else if (/failed to fetch|networkerror|load failed|network request failed|err_name/i.test(raw)) msg = 'Supabase 주소에 접속할 수 없습니다. URL 철자를 확인하세요. 프로젝트가 일시 중지(Paused)되어 있으면 대시보드에서 Restore를 누르세요.';
+    else if (/api key|apikey|jwt|unauthorized|401|invalid.*key|no api key/i.test(raw)) msg = '키가 올바르지 않습니다. API Keys 화면의 Publishable key(sb_publishable_...)를 복사 버튼으로 다시 복사해 넣으세요.';
+    else if (/relation|does not exist|schema cache|could not find the table/i.test(raw)) msg = '테이블이 없습니다. supabase.sql을 이 프로젝트의 SQL Editor에서 실행했는지 확인하세요.';
+    else if (stage === 'realtime') msg = '데이터베이스는 연결됐지만 실시간 연결(리더 따라가기)에 실패했습니다.';
+    else msg = '연결하지 못했습니다.';
+    if (stage === 'check') return msg;
+    const where = { check: '입력 확인', db: '데이터베이스', realtime: '실시간 채널' }[stage] || stage;
+    return `${msg}\n(단계: ${where} · 원문: ${raw.slice(0, 160)})`;
+  }
+
   async function connect(c) {
     await disconnect();
-    cfg = { ...c, url: c.url.trim().replace(/\/+$/, ''), key: c.key.trim(), band: c.band.trim() };
+    cfg = { ...c, url: normUrl(c.url), key: normKey(c.key), band: c.band.trim() };
     set('connecting');
+    let stage = 'check';
     try {
+      if (/^sb_secret_/i.test(cfg.key)) throw new Error('Secret key(sb_secret_...)를 넣었습니다. 이 키는 관리자용이라 앱에 넣으면 안 됩니다. Publishable key(sb_publishable_...)를 넣으세요.');
+      if (!/^(sb_publishable_|eyJ)/.test(cfg.key)) throw new Error('키 모양이 다릅니다. sb_publishable_ 로 시작하는 Publishable key를 넣으세요.');
       await loadLib();
+      stage = 'db';
       client = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: false } });
       const test = await client.from('songs').select('id').limit(1);
-      if (test.error) throw new Error(test.error.message);
+      if (test.error) throw new Error(test.error.message || test.error.code || JSON.stringify(test.error));
+      stage = 'realtime';
       ch = client.channel('band:' + cfg.band, {
         config: { broadcast: { self: false }, presence: { key: cfg.name + '#' + Math.random().toString(36).slice(2, 7) } },
       });
@@ -44,25 +76,23 @@ const Sync = (() => {
         });
       await new Promise((res, rej) => {
         let done = false;
+        const timer = setTimeout(() => { if (!done) { done = true; rej(new Error('실시간 서버 응답 없음 (20초 초과)')); } }, 20000);
         ch.subscribe((status, err) => {
           if (status === 'SUBSCRIBED') {
             ch.track({ name: cfg.name, role: st.role });
             set('on');
-            if (!done) { done = true; res(); }
+            if (!done) { done = true; clearTimeout(timer); res(); }
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-            set('error', (err && err.message) || '실시간 채널 연결 실패');
-            if (!done) { done = true; rej(new Error(st.error)); }
+            if (!done) { done = true; clearTimeout(timer); rej(err || new Error(status)); }
+            else set('error', explain('realtime', err || new Error(status)));
           } else if (status === 'CLOSED' && st.status === 'on') {
             set('off');
           }
         });
       });
     } catch (e) {
-      let msg = e.message || String(e);
-      if (/fetch|network|load failed/i.test(msg)) msg = 'Supabase 주소에 접속할 수 없습니다. URL과 인터넷 연결을 확인하세요.';
-      else if (/api key|jwt|apikey|unauthorized|invalid/i.test(msg)) msg = '키가 올바르지 않습니다. Publishable key(sb_publishable_...)를 끝까지 복사했는지 확인하세요. Secret key는 넣으면 안 됩니다.';
-      else if (/relation|does not exist|schema cache/i.test(msg)) msg = '테이블이 없습니다. supabase.sql을 SQL Editor에서 실행했는지 확인하세요.';
-      set('error', msg);
+      console.warn('연결 실패', stage, e);
+      set('error', explain(stage, e));
       throw e;
     }
   }
@@ -146,7 +176,7 @@ const Sync = (() => {
   }
 
   return {
-    hooks, state: st, connect, disconnect, setRole, send, isOn: on, name: () => cfg && cfg.name,
+    hooks, state: st, connect, disconnect, normUrl, normKey, setRole, send, isOn: on, name: () => cfg && cfg.name,
     pushSong, deleteSong, pushSet, deleteSet, pullAll, download, pushInk, pullInk,
   };
 })();

@@ -90,7 +90,7 @@ input[type=search],input:not([type]),input[type=number],input[type=url],select,t
 .card label input,dialog label input,dialog label textarea{margin-top:4px;font-weight:400}
 .row-btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .row-btns.col{flex-direction:column;align-items:stretch}
-.msg{margin-top:10px;font-size:14px;min-height:1.5em}
+.msg{margin-top:10px;font-size:14px;min-height:1.5em;white-space:pre-line;overflow-wrap:anywhere}
 .msg.err{color:var(--red)}
 .members{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px}
 .members li{background:var(--chip);border-radius:99px;padding:4px 12px;font-size:14px}

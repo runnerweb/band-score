@@ -9,7 +9,10 @@ const clone = v => JSON.parse(JSON.stringify(v ?? null));
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 const CDN = window.BS_CDN; // 미리보기(demo-index.html)에서만 CDN 사용
-pdfjsLib.GlobalWorkerOptions.workerSrc = CDN ? CDN + 'pdf.worker.min.js' : 'vendor/pdf.worker.min.js';
+const PDF_OK = typeof window.pdfjsLib !== 'undefined';
+if (PDF_OK) pdfjsLib.GlobalWorkerOptions.workerSrc = CDN ? CDN + 'pdf.worker.min.js' : 'vendor/pdf.worker.min.js';
+else if (window.bsShowError) window.bsShowError('PDF 엔진(vendor/pdf.min.js)을 불러오지 못했습니다. GitHub 저장소에 vendor 폴더가 올라갔는지 확인하세요.\n기기 정보: ' + navigator.userAgent);
+const needPdf = () => { if (!PDF_OK) throw new Error('PDF 엔진이 없어 악보를 열 수 없습니다'); };
 const PDF_OPTS = CDN ? {} : { cMapUrl: 'vendor/cmaps/', cMapPacked: true, standardFontDataUrl: 'vendor/standard_fonts/' };
 
 let toastT;
@@ -75,6 +78,7 @@ $('#songList').addEventListener('click', e => {
 async function addFiles(files) {
   const pdfs = [...files].filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
   if (!pdfs.length) return toast('PDF 파일만 추가할 수 있습니다');
+  if (!PDF_OK) return toast('PDF 엔진을 불러오지 못해 추가할 수 없습니다', 4000);
   let last = null;
   for (const [i, f] of pdfs.entries()) {
     if (pdfs.length > 1) toast(`추가하는 중 ${i + 1}/${pdfs.length}`);
@@ -260,6 +264,7 @@ function dropDoc(id) { const d = docs.get(id); if (d) { docs.delete(id); d.then(
 function loadDoc(id) {
   if (docs.has(id)) return docs.get(id);
   const p = (async () => {
+    needPdf();
     let blob = await DB.get('files', id);
     if (!blob && Sync.isOn()) { toast('악보를 받는 중…'); blob = await Sync.download(id); await DB.put('files', blob, id); }
     if (!blob) throw new Error('이 기기에 악보 파일이 없습니다. 밴드에 연결한 뒤 다시 열어보세요.');
@@ -882,6 +887,11 @@ Sync.hooks.onStatus = renderSync;
 function fillCfg() { const f = $('#cfgForm'); for (const k of ['name', 'band', 'url', 'key']) f.elements[k].value = S.cfg[k] || ''; }
 async function connect() {
   try {
+    const url = Sync.normUrl(S.cfg.url), key = Sync.normKey(S.cfg.key);
+    if (url !== S.cfg.url || key !== S.cfg.key) {
+      S.cfg.url = url; S.cfg.key = key; fillCfg(); await DB.put('kv', S.cfg, 'cfg');
+      toast('입력한 주소/키 형식을 자동으로 바로잡았습니다', 3500);
+    }
     await Sync.connect(S.cfg);
     await Sync.setRole(S.cfg.role || 'follow');
     await pullLibrary(true);

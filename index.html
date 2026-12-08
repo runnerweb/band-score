@@ -13,6 +13,28 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
+<script>
+/* 오류 표시줄: 앱이 멈추면 원인을 화면 위에 보여준다 (구형 브라우저에서도 동작하도록 옛 문법으로 작성) */
+(function () {
+  var shown = {};
+  function show(msg) {
+    if (shown[msg]) return; shown[msg] = 1;
+    var add = function () {
+      var b = document.getElementById('errBar');
+      if (!b) { b = document.createElement('div'); b.id = 'errBar'; b.setAttribute('role', 'alert'); b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;max-height:40vh;overflow:auto;background:#e0313f;color:#fff;font:14px/1.45 sans-serif;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));white-space:pre-wrap;word-break:break-all;cursor:pointer'; b.onclick = function () { b.parentNode.removeChild(b); }; document.body.appendChild(b); }
+      b.textContent = (b.textContent ? b.textContent + '\n' : '⚠ 앱 오류 (이 화면을 캡처해서 보내주세요 · 탭하면 닫힘)\n') + msg;
+    };
+    if (document.body) add(); else document.addEventListener('DOMContentLoaded', add);
+  }
+  window.bsShowError = show;
+  window.addEventListener('error', function (e) {
+    if (e.target && e.target !== window && (e.target.src || e.target.href)) show('파일을 불러오지 못함: ' + (e.target.src || e.target.href));
+    else show((e.message || '알 수 없는 오류') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) { var r = e.reason; show('처리되지 않은 오류: ' + (r && r.message ? r.message : r)); });
+  show.ua = navigator.userAgent;
+})();
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
