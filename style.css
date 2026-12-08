@@ -461,3 +461,14 @@ body{overflow-x:hidden}
   box-shadow:0 18px 40px -10px #000,0 0 0 1px #ffffff1f}
 .ytwrap.up{bottom:auto;top:calc(var(--vtop-h,112px) + 10px)}
 .ytwrap iframe,.ytwrap #ytPlayer{width:100%;height:100%;display:block;border:0}
+
+/* 음원 카드 접기 */
+.ahead{align-items:center}
+.ahead span{flex:1;min-width:0}
+.acollapse{flex:none;min-height:32px;min-width:0;padding:0 12px;font-size:13px;margin-left:auto}
+.apanel.compact{gap:8px;padding:12px 14px}
+.apanel.compact #aMain{display:flex;flex-direction:column;gap:8px}
+.apanel.compact #aMain>:not(.acore){display:none!important}
+.apanel.compact .atime input[type=range]{height:24px}
+.apanel.compact .row-btns .vbtn,.apanel.compact select{min-height:38px}
+.apanel.compact .row-btns select{flex:none;width:84px;padding:0 6px}

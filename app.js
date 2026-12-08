@@ -1094,7 +1094,7 @@ function audioReset() {
   if (AU === YTA) YTA.stop();
   AU = NA;
   $('#ytWrap').hidden = true;
-  Object.assign(A, { songId: null, a: null, b: null, loop: false, loopMark: null, followMark: null });
+  Object.assign(A, { songId: null, a: null, b: null, loop: false, loopMark: null, followMark: null, ytEdit: false });
   $('#aCur').textContent = '0:00'; $('#aSeek').value = 0;
   $('#aMini').hidden = true;
 }
@@ -1146,7 +1146,12 @@ function renderAudio() {
   const has = !!s.audio;
   $('#aEmpty').hidden = has; $('#aMain').hidden = !has;
   $('#aName').textContent = has ? (isYt(s.audio) ? '유튜브 · ' : '') + s.audio.name + (s.audio.local ? ' · 이 기기에만 있음' : '') : '';
-  $('#aYtForm').hidden = has && !A.ytEdit;
+  const compact = has && !!S.cfg.aCompact;
+  $('#audioPanel').classList.toggle('compact', compact);
+  $('#aCollapse').hidden = !has;
+  $('#aCollapse').textContent = compact ? '펼치기' : '접기';
+  $('#aCollapse').setAttribute('aria-label', compact ? '음원 카드 펼치기' : '음원 카드 접기');
+  $('#aYtForm').hidden = (has && !A.ytEdit) || compact;
   $('#aYtUrl').placeholder = has ? '바꿀 유튜브 링크를 붙여넣으세요' : '유튜브 링크를 붙여넣으세요';
   $('#ytWrap').hidden = !(V.open && audioReady() && AU === YTA);
   placeYt();
@@ -1247,6 +1252,10 @@ async function addYoutube(url) {
   renderAudio();
   if (await audioLoad(s)) toast(Sync.isOn() ? '유튜브 영상을 연결하고 멤버와 공유했습니다' : '유튜브 영상을 연결했습니다');
 }
+$('#aCollapse').addEventListener('click', () => {
+  S.cfg.aCompact = !S.cfg.aCompact; DB.put('kv', S.cfg, 'cfg');
+  A.ytEdit = false; renderAudio();
+});
 $('#aYtForm').addEventListener('submit', e => { e.preventDefault(); addYoutube($('#aYtUrl').value); });
 $('#aYtShow').addEventListener('click', () => { A.ytEdit = !A.ytEdit; renderAudio(); if (A.ytEdit) $('#aYtUrl').focus(); });
 async function addAudio(file) {
