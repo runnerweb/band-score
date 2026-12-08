@@ -575,7 +575,7 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- 필기 ---------- */
 /* 빠른 탭: 손가락으로 선을 긋자마자 버튼을 누르면 브라우저가 click을 빠뜨리는 경우가 있어,
    악보 화면의 버튼은 손을 뗄 때(pointerup) 바로 누른 것으로 처리한다. 뒤따라오는 진짜 click은 한 번 무시한다. */
-const FAST = '#inkBar, #lockZoom, .vtop, #audioPanel'; // 터치로 끈 직후 click이 빠지는 경우를 막는다
+const FAST = '#inkBar, #lockZoom, .vtop, #audioPanel, #marksPanel'; // 터치로 끈 직후 click이 빠지는 경우를 막는다
 let fastDown = null, fastSkip = 0;
 addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') return;
@@ -952,7 +952,13 @@ async function saveMark(label) {
   s.marks = marksOf(s).slice();
   let id = mkEdit.id;
   if (id) s.marks = s.marks.map(m => (m.id === id ? { ...m, label } : m));
-  else { id = uid(); s.marks.push({ id, label, page: mkEdit.page, y: mkEdit.y }); }
+  else {
+    id = uid();
+    const m = { id, label, page: mkEdit.page, y: mkEdit.y };
+    if (A.placeT != null && audioReady()) { m.t = A.placeT; A.followMark = id; toast(`'${label}'을(를) 음원 ${fmt1(m.t)}에 연결했습니다`); }
+    s.marks.push(m);
+  }
+  A.placeT = null;
   $('#markDlg').close();
   mkEdit = null;
   renderMarks();
@@ -966,7 +972,14 @@ $('#vMarks').addEventListener('click', () => {
   if (!p.hidden) { if (V.inking) setInking(false); $('#metro').hidden = $('#audioPanel').hidden = true; renderAudio(); }
   showChrome(p.hidden); updateChrome();
 });
-$('#mkAdd').addEventListener('click', startPlacing);
+$('#mkAdd').addEventListener('click', () => {
+  // 음악을 들으며 구간이 시작될 때 누르면 그 순간의 음원 시간을 새 구간에 연결한다
+  A.placeT = audioReady() && (!AU.paused || AU.currentTime > 0) ? Math.round(AU.currentTime * 10) / 10 : null;
+  startPlacing();
+});
+$('#mkPlay').addEventListener('click', audioToggle);
+$('#mkBack').addEventListener('click', async () => { if (audioReady() || await audioLoad(V.song)) AU.currentTime = Math.max(0, AU.currentTime - 5); });
+$('#mkFwd').addEventListener('click', async () => { if (audioReady() || await audioLoad(V.song)) AU.currentTime = Math.min(AU.duration || 1e9, AU.currentTime + 5); });
 $('#vChips').addEventListener('click', e => { const c = e.target.closest('[data-mk]'); if (c) jumpToMark(c.dataset.mk); });
 $('#mkList').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -1082,7 +1095,7 @@ const isYt = a => !!(a && a.kind === 'yt');
 const A = { songId: null, url: null, a: null, b: null, loop: false, loopMark: null, raf: 0, loading: false, followMark: null };
 let seeking = false;
 const fmt = t => { if (!isFinite(t) || t < 0) t = 0; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; };
-const fmt1 = t => `${fmt(t)}.${Math.floor((t % 1) * 10)}`;
+const fmt1 = t => { const d = Math.max(0, Math.round((+t || 0) * 10)); return `${fmt(Math.floor(d / 10))}.${d % 10}`; };
 const audioReady = () => !!(V.song && A.url && A.songId === V.song.id);
 
 function audioReset() {
@@ -1143,6 +1156,11 @@ function renderAudio() {
   $('#vAudio').classList.toggle('on', panelOpen);
   $('#aMini').hidden = AU.paused || panelOpen || !V.open;
   if (!s) return;
+  $('#mkAudio').hidden = !s.audio;
+  $('#mkPlay').textContent = AU.paused ? '재생' : '일시정지';
+  if (!seeking) $('#mkTime').textContent = fmt1(audioReady() ? AU.currentTime : 0);
+  $('#mkHelp').textContent = s.audio ? '음악을 들으며 구간이 시작될 때 [+ 구간 추가]를 누르고 악보에서 그 줄을 탭하면, 누른 순간의 음원 시간이 함께 연결됩니다.'
+    : '추가를 누른 뒤 악보에서 구간이 시작하는 줄을 탭하세요. 숫자 키 1~9로도 이동할 수 있습니다.';
   const has = !!s.audio;
   $('#aEmpty').hidden = has; $('#aMain').hidden = !has;
   $('#aName').textContent = has ? (isYt(s.audio) ? '유튜브 · ' : '') + s.audio.name + (s.audio.local ? ' · 이 기기에만 있음' : '') : '';
@@ -1202,6 +1220,7 @@ function audioTick() {
   audioFollow();
   if (!seeking) {
     $('#aCur').textContent = fmt(AU.currentTime);
+    $('#mkTime').textContent = fmt1(AU.currentTime);
     if (AU.duration) $('#aSeek').value = Math.round(AU.currentTime / AU.duration * 1000);
   }
   A.raf = AU.paused ? 0 : requestAnimationFrame(audioTick);

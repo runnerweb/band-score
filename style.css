@@ -483,3 +483,9 @@ body{overflow-x:hidden}
 .ytvid{aspect-ratio:16/9;width:100%}
 .ytvid iframe,.ytvid #ytPlayer{width:100%;height:100%;display:block;border:0}
 .ytwrap{z-index:2} /* 메뉴·음원 카드가 영상 창 위에 오도록 */
+
+/* 구간 바로가기 안의 간단한 음원 조작 */
+.mkaudio{display:flex;align-items:center;gap:6px}
+.mkaudio .vbtn{flex:1;min-height:38px;padding:0 8px}
+.mkaudio .vbtn.primary{flex:1.3}
+.mkaudio span{flex:none;min-width:52px;text-align:right;font-size:13px;color:#a9aaae;font-variant-numeric:tabular-nums}
