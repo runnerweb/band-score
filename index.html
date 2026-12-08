@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>합주 악보</title>
 <meta name="claude:search" content="밴드 합주용 PDF 악보 뷰어 웹앱. PDF 악보로 곡 목록과 셋리스트를 만들고, 태블릿과 폰에서 페이지를 넘기며 필기, 구간 바로가기, 연습 음원 구간 반복, 메트로놈, 합주 일정과 참석 관리를 합니다. 어두운 무대 위에 흰 악보가 놓인 모습으로, forScore나 BandHelper 같은 악보 앱과 비슷합니다.">
-<meta name="theme-color" content="#141517">
+<meta name="theme-color" content="#0c0d0f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -40,8 +40,8 @@
 <body>
 <header class="top">
   <div class="brand">
-    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="3" width="22" height="26" rx="3" fill="currentColor" opacity=".12"/><path d="M9 10h14M9 14h14M9 18h14M9 22h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="24" cy="24" r="5" fill="#e0313f"/></svg>
-    <span>합주 악보</span>
+    <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2e3036"/><stop offset="1" stop-color="#16171a"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="9" fill="url(#lg)" stroke="#ffffff1f"/><path d="M9 11h14M9 15h14M9 19h14M9 23h8" stroke="#f3f1ec" stroke-width="1.5" stroke-linecap="round" opacity=".85"/><circle cx="23" cy="23" r="4.2" fill="#e5383b"/><circle cx="23" cy="23" r="6.5" fill="none" stroke="#e5383b" stroke-opacity=".35"/></svg>
+    <span>합주 악보<small>Band Score</small></span>
   </div>
   <nav class="tabs" aria-label="메뉴">
     <button data-tab="songs" class="on">곡</button>
@@ -55,10 +55,11 @@
 <main>
   <section id="tab-songs" class="view">
     <button id="nextEv" class="nextev" data-tab="events" hidden></button>
-    <div class="bar">
-      <input id="q" type="search" placeholder="곡 제목, 아티스트 검색" aria-label="곡 검색">
+    <div class="head">
+      <h2>곡<span id="songCount" class="count"></span></h2>
       <label class="btn primary file">PDF 추가<input id="fileIn" type="file" accept="application/pdf,.pdf" multiple></label>
     </div>
+    <div class="search"><input id="q" type="search" placeholder="곡 제목, 아티스트 검색" aria-label="곡 검색"></div>
     <ul id="songList" class="list"></ul>
     <div id="songsEmpty" class="empty">
       <svg viewBox="0 0 120 90" aria-hidden="true"><rect x="22" y="8" width="56" height="74" rx="4" fill="var(--chip)"/><rect x="40" y="4" width="56" height="74" rx="4" fill="var(--panel)" stroke="var(--line)"/><path d="M48 22h40M48 30h40M48 38h40M48 46h40M48 54h28" stroke="var(--mute)" stroke-width="2" stroke-linecap="round"/><circle cx="92" cy="72" r="12" fill="#e0313f"/><path d="M92 66v12M86 72h12" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>
@@ -69,13 +70,13 @@
 
   <section id="tab-sets" class="view" hidden>
     <div id="setIndex">
-      <div class="bar"><h2 class="grow">셋리스트</h2><button id="newSet" class="btn primary">새 셋리스트</button></div>
+      <div class="head"><h2>셋리스트</h2><button id="newSet" class="btn primary">새 셋리스트</button></div>
       <ul id="setList" class="list"></ul>
       <div id="setsEmpty" class="empty small"><h2>셋리스트가 없습니다</h2><p>합주나 공연 순서대로 곡을 묶어두면, 마지막 페이지에서 다음 곡으로 바로 넘어갑니다.</p></div>
     </div>
     <div id="setDetail" hidden>
       <div class="bar">
-        <button id="setBack" class="btn ghost" aria-label="셋리스트 목록">← 목록</button>
+        <button id="setBack" class="btn ghost" aria-label="셋리스트 목록">‹ 목록</button>
         <input id="setName" class="grow title-in" aria-label="셋리스트 이름">
       </div>
       <div class="bar">
@@ -90,7 +91,7 @@
   </section>
 
   <section id="tab-events" class="view" hidden>
-    <div class="bar"><h2 class="grow">합주 일정</h2><button id="newEvent" class="btn primary">새 일정</button></div>
+    <div class="head"><h2>합주 일정</h2><button id="newEvent" class="btn primary">새 일정</button></div>
     <p id="evErr" class="msg err" hidden></p>
     <ul id="evList" class="evlist"></ul>
     <div id="evEmpty" class="empty small"><h2>예정된 합주가 없습니다</h2><p><b>새 일정</b>으로 날짜, 장소, 연습할 셋리스트를 등록하면 멤버들이 참석 여부를 표시할 수 있습니다.</p></div>
@@ -98,9 +99,10 @@
   </section>
 
   <section id="tab-settings" class="view" hidden>
+    <div class="head"><h2>밴드 연결</h2></div>
     <div class="cols">
       <form id="cfgForm" class="card" autocomplete="off">
-        <h2>밴드와 연결</h2>
+        <h2>연결 정보</h2>
         <p class="mute">연결하면 멤버끼리 악보 PDF, 셋리스트, 공용 필기를 공유하고, 리더가 넘기는 페이지를 모두가 따라갑니다. Supabase 무료 프로젝트 하나가 필요합니다. 만드는 방법은 README.md에 있습니다.</p>
         <label>내 이름 (파트)<input name="name" placeholder="예: 민수 (기타)" required></label>
         <label>밴드 코드<input name="band" placeholder="멤버 모두 같은 코드를 입력" required pattern="[A-Za-z0-9_\-]{4,40}" title="영문, 숫자, -, _ 로 4~40자"></label>
@@ -220,7 +222,7 @@
 </div>
 
 <div id="dropZone" hidden><div>PDF를 여기에 놓으세요</div></div>
-<div id="lockOv" class="lockov" hidden aria-live="polite"><div class="lockbadge">🔒 <b id="lockWho"></b>님이 리더입니다<small>리더가 풀 때까지 화면이 리더를 따라갑니다</small></div></div>
+<div id="lockOv" class="lockov" hidden aria-live="polite"><div class="lockbadge"><span><b id="lockWho"></b>님이 리더입니다</span><small>리더가 풀 때까지 화면이 리더를 따라갑니다</small></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <dialog id="songDlg">

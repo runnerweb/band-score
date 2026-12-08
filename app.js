@@ -56,6 +56,7 @@ function showTab(name) {
 for (const b of $$('[data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
 
 /* ---------- 곡 목록 ---------- */
+const initial = t => { const c = [...String(t || '').trim()][0] || '♪'; return c.toUpperCase(); };
 function renderSongs() {
   const q = $('#q').value.trim().toLowerCase();
   const list = S.songs
@@ -63,11 +64,14 @@ function renderSongs() {
     .sort((a, b) => a.title.localeCompare(b.title, 'ko'));
   $('#songList').innerHTML = list.map(s => `
     <li class="row" data-id="${esc(s.id)}">
+      <button class="mono${s.audio ? ' has-audio' : ''}" data-act="open" tabindex="-1" aria-hidden="true">${esc(initial(s.title))}</button>
       <button class="open" data-act="open"><span class="t">${esc(s.title)}</span>${s.artist ? `<span class="sub">${esc(s.artist)}</span>` : ''}</button>
-      <span class="meta">${s.key ? `<b class="key">${esc(s.key)}</b>` : ''}${s.bpm ? `<span>${esc(s.bpm)} BPM</span>` : ''}<span>${esc(s.pages || '?')}쪽</span>${s.synced ? '<span class="cloud">공유</span>' : ''}</span>
+      <span class="meta">${s.key ? `<b class="key">${esc(s.key)}</b>` : ''}${s.bpm ? `<span class="bpm">${esc(s.bpm)} BPM</span>` : ''}${s.audio ? '<span class="aud">음원</span>' : ''}<span class="pg-n">${esc(s.pages || '?')}쪽</span>${s.synced ? '<span class="cloud">공유</span>' : ''}</span>
       <button class="icon" data-act="edit" aria-label="${esc(s.title)} 정보 편집">⋯</button>
     </li>`).join('');
   $('#songsEmpty').hidden = S.songs.length > 0;
+  $('#songCount').textContent = S.songs.length ? String(S.songs.length) : '';
+  $('.search').hidden = S.songs.length === 0;
   if (S.songs.length && !list.length) $('#songList').innerHTML = '<li class="row"><span class="open mute">검색 결과가 없습니다</span></li>';
 }
 $('#q').addEventListener('input', renderSongs);
@@ -169,6 +173,7 @@ function renderSets() {
     const sorted = [...S.sets].sort((a, b) => (b.updated || 0) - (a.updated || 0));
     $('#setList').innerHTML = sorted.map(s => `
       <li class="row" data-id="${esc(s.id)}">
+        <button class="mono" data-act="open" tabindex="-1" aria-hidden="true">${s.songIds.length}</button>
         <button class="open" data-act="open"><span class="t">${esc(s.name)}</span><span class="sub">${s.songIds.length}곡 · ${esc(s.songIds.map(id => songById(id)?.title).filter(Boolean).slice(0, 3).join(', '))}${s.songIds.length > 3 ? ' …' : ''}</span></button>
         <button class="icon" data-act="play" aria-label="${esc(s.name)} 시작">▶</button>
       </li>`).join('');
