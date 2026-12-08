@@ -13,6 +13,8 @@ const PDF_OK = typeof window.pdfjsLib !== 'undefined';
 if (PDF_OK) pdfjsLib.GlobalWorkerOptions.workerSrc = CDN ? CDN + 'pdf.worker.min.js' : 'vendor/pdf.worker.min.js';
 else if (window.bsShowError) window.bsShowError('PDF 엔진(vendor/pdf.min.js)을 불러오지 못했습니다. GitHub 저장소에 vendor 폴더가 올라갔는지 확인하세요.\n기기 정보: ' + navigator.userAgent);
 const needPdf = () => { if (!PDF_OK) throw new Error('PDF 엔진이 없어 악보를 열 수 없습니다'); };
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const STANDALONE = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
 const PDF_OPTS = CDN ? {} : { cMapUrl: 'vendor/cmaps/', cMapPacked: true, standardFontDataUrl: 'vendor/standard_fonts/' };
 
 let toastT;
@@ -367,7 +369,7 @@ async function drawPage(box, tok) {
   cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
   try { await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; } catch (_) { delete box.dataset.done; return; }
   if (rt !== box._rt) return;
-  box.querySelector('.pdf').replaceWith(cv);
+  const old = box.querySelector('.pdf'); old.width = old.height = 0; old.replaceWith(cv);
   drawInk(box);
 }
 
@@ -406,7 +408,7 @@ async function render() {
     io = new IntersectionObserver(ents => {
       for (const en of ents) {
         if (en.isIntersecting) drawPage(en.target, tok);
-        else if (en.target.dataset.done) { delete en.target.dataset.done; en.target._rt = (en.target._rt || 0) + 1; const c = document.createElement('canvas'); c.className = 'pdf'; en.target.querySelector('.pdf').replaceWith(c); }
+        else if (en.target.dataset.done) { delete en.target.dataset.done; en.target._rt = (en.target._rt || 0) + 1; const c = document.createElement('canvas'); c.className = 'pdf'; const o = en.target.querySelector('.pdf'); o.width = o.height = 0; o.replaceWith(c); }
       }
     }, { root: stage, rootMargin: '150% 0px' });
     boxes.forEach(b => io.observe(b));
@@ -562,12 +564,16 @@ async function wake(on) {
     else if (!on && wl) { await wl.release(); wl = null; }
   } catch (_) { /* 지원하지 않는 기기 */ }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && V.open) wake(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (V.open) wake(true);
+  if (Sync.isOn()) setTimeout(() => Sync.setRole(Sync.state.role).catch(() => {}), 1500);
+});
 
 /* ---------- 필기 ---------- */
 /* 빠른 탭: 손가락으로 선을 긋자마자 버튼을 누르면 브라우저가 click을 빠뜨리는 경우가 있어,
    악보 화면의 버튼은 손을 뗄 때(pointerup) 바로 누른 것으로 처리한다. 뒤따라오는 진짜 click은 한 번 무시한다. */
-const FAST = '#inkBar, #viewer .vtop, #viewer .metro, #vSet, #lockZoom';
+const FAST = '#inkBar, #lockZoom';
 let fastDown = null, fastSkip = 0;
 addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') return;
@@ -1276,9 +1282,20 @@ function downloadIcs(e) {
     `UID:${e.id}@band-score`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
     `DTSTART:${f(s)}`, `DTEND:${f(en)}`, `SUMMARY:${x(e.title)}`, e.place && `LOCATION:${x(e.place)}`, desc && `DESCRIPTION:${x(desc)}`,
     'BEGIN:VALARM', 'TRIGGER:-PT2H', 'ACTION:DISPLAY', `DESCRIPTION:${x(e.title)}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+  const fname = `band-rehearsal-${ymd(s)}.ics`;
+  if (IOS) {
+    try {
+      const file = new File([ics], fname, { type: 'text/calendar' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: e.title }).catch(() => {});
+        return toast('공유 창에서 "캘린더" 또는 "파일에 저장"을 고르세요', 4000);
+      }
+    } catch (_) {}
+    if (!STANDALONE) { location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics); return; }
+  }
   const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
   const a = document.createElement('a');
-  a.href = url; a.download = `band-rehearsal-${ymd(s)}.ics`;
+  a.href = url; a.download = fname;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   toast('캘린더 파일을 받았습니다. 파일을 열면 캘린더에 추가됩니다 (2시간 전 알림 포함)', 4000);
@@ -1352,8 +1369,10 @@ function sched() {
 }
 function mStart(countIn = false) {
   try {
+    // iOS: 기본 오디오 세션은 무음 스위치를 따르므로(ambient) 'playback'으로 바꾼다 (Safari 17+)
+    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (_) {}
     M.ctx ||= new (window.AudioContext || window.webkitAudioContext)();
-    M.ctx.resume();
+    if (M.ctx.state !== 'running') M.ctx.resume();
   } catch (_) { return toast('이 기기에서는 소리를 낼 수 없습니다'); }
   mStop();
   M.on = true; M.countIn = countIn; M.beat = 0; M.next = M.ctx.currentTime + 0.08;
@@ -1599,6 +1618,12 @@ addEventListener('drop', e => {
   await loadAll();
   renderSongs(); renderSets(); renderEvents(); fillCfg(); renderSync();
   setInkSize(S.cfg.inkSize ?? 1, false);
+  // 전체화면을 지원하지 않거나(아이폰) 이미 홈 화면 앱이면 전체화면 버튼은 필요 없다
+  { const el = document.documentElement; $('#vFull').hidden = STANDALONE || !(el.requestFullscreen || el.webkitRequestFullscreen); }
+  // 악보 화면에서 두 손가락 확대가 앱 화면 전체를 확대하지 않게 (iOS Safari)
+  for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => { if (V.open) e.preventDefault(); }, { passive: false });
+  // 브라우저가 저장 공간이 부족할 때 악보를 지우지 않도록 요청
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (_) {}
   if (DB.isMemory()) toast('이 브라우저는 저장을 허용하지 않아, 닫으면 악보가 사라집니다', 5000);
   if (S.cfg.url && S.cfg.key && S.cfg.band && S.cfg.name && S.cfg.auto !== false && navigator.onLine) connect();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
