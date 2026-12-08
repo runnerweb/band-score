@@ -263,7 +263,7 @@ function playSet(id, idx) {
 /* ---------- 뷰어 ---------- */
 const V = {
   open: false, song: null, doc: null, page: 1, set: null, idx: 0, mode: 'page', spread: 1, token: 0,
-  inking: false, tool: 'pen', color: '#e0313f', layer: 'band', ink: { band: {}, me: {} }, undo: [], penSeen: false, placing: false, navMark: null,
+  inking: false, tool: 'pen', color: '#e0313f', layer: 'band', ink: { band: {}, me: {} }, undo: [], penSeen: false, placing: false, navMark: null, zoom: 1,
 };
 const stage = $('#stage');
 const docs = new Map();
@@ -341,7 +341,8 @@ addEventListener('hashchange', () => { if (location.hash !== '#play') closeViewe
 function makeBox(p, w, h) {
   const box = document.createElement('div');
   box.className = 'pg'; box.dataset.p = p;
-  box.style.width = w + 'px'; box.style.height = h + 'px';
+  box.dataset.bw = w; box.dataset.bh = h;
+  box.style.width = Math.round(w * V.zoom) + 'px'; box.style.height = Math.round(h * V.zoom) + 'px';
   box.innerHTML = `<canvas class="pdf"></canvas><canvas class="ink"></canvas><span class="num">${p}</span>`;
   bindInk(box);
   drawTags(box);
@@ -350,17 +351,20 @@ function makeBox(p, w, h) {
 async function drawPage(box, tok) {
   if (box.dataset.done) return;
   box.dataset.done = '1';
+  const rt = box._rt = (box._rt || 0) + 1;
   const page = await V.doc.getPage(+box.dataset.p);
-  if (tok !== V.token) return;
+  if (tok !== V.token || rt !== box._rt) return;
   const cssW = parseFloat(box.style.width), cssH = parseFloat(box.style.height);
   const base = page.getViewport({ scale: 1 });
   let s = (cssW / base.width) * Math.min(devicePixelRatio || 1, V.mode === 'width' ? 2 : 3);
   const maxPx = 12e6;
   if (base.width * base.height * s * s > maxPx) s = Math.sqrt(maxPx / (base.width * base.height));
   const vp = page.getViewport({ scale: s });
-  const cv = box.querySelector('.pdf');
+  const cv = document.createElement('canvas'); cv.className = 'pdf';
   cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
-  try { await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; } catch (_) { delete box.dataset.done; }
+  try { await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; } catch (_) { delete box.dataset.done; return; }
+  if (rt !== box._rt) return;
+  box.querySelector('.pdf').replaceWith(cv);
   drawInk(box);
 }
 
@@ -398,6 +402,8 @@ async function render() {
     io = new IntersectionObserver(ents => { for (const en of ents) if (en.isIntersecting) drawPage(en.target, tok); }, { root: stage, rootMargin: '150% 0px' });
     boxes.forEach(b => io.observe(b));
   }
+  stage.classList.toggle('zoomed', V.zoom > 1);
+  updateZoomUi();
   updateChrome();
   renderMarks();
 }
@@ -557,7 +563,14 @@ function setInking(on) {
   V.inking = on;
   stage.classList.toggle('inking', on);
   $('#inkBar').hidden = !on;
-  if (on) { stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; showChrome(false); } else showChrome(true);
+  if (on) {
+    stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; showChrome(false);
+    if (!V.zoomHint) { V.zoomHint = true; toast('두 손가락으로 벌리면 확대, 끌면 이동합니다', 3500); }
+  } else {
+    showChrome(true);
+    if (V.tool === 'hand') $('#inkBar [data-tool=pen]').click();
+    if (V.zoom !== 1) { V.zoom = 1; if (V.doc) render(); }
+  }
   if (typeof renderAudio === 'function') renderAudio();
   updateChrome();
 }
@@ -651,6 +664,8 @@ function bindInk(box) {
     try { cv.setPointerCapture(e.pointerId); } catch (_) {}
     const prevStrokes = clone(strokesOf(V.layer, page));
     cur = { id: e.pointerId, prev: prevStrokes };
+    const layer = V.layer, mine = cur;
+    inkAbort = () => { if (cur !== mine) return; V.ink[layer][page] = mine.prev; cur = null; drawInk(box); };
     if (V.tool === 'eraser') { cur.erase = true; erase(pos(e)); drawInk(box); return; }
     cur.s = { k: V.tool, c: V.color, w: V.tool === 'hl' ? 0.022 : 0.0035, p: pos(e) };
     strokesOf(V.layer, page).push(cur.s);
@@ -667,11 +682,90 @@ function bindInk(box) {
   const end = e => {
     if (!cur || e.pointerId !== cur.id) return;
     if (cur.changed) { V.undo.push({ layer: V.layer, page, prev: cur.prev }); if (V.undo.length > 60) V.undo.shift(); saveInk(page); }
-    cur = null;
+    cur = null; inkAbort = () => {};
   };
   cv.addEventListener('pointerup', end);
   cv.addEventListener('pointercancel', end);
 }
+
+/* ---------- 필기 중 확대 ----------
+   필기 좌표는 페이지 크기에 대한 비율로 저장되므로 확대해도 그대로 맞는다.
+   두 손가락: 벌리면 확대, 끌면 이동. 펜을 쓰는 중이면 손가락 하나로도 이동. "이동" 도구, Ctrl+휠도 된다. */
+let inkAbort = () => {};
+const ZMIN = 1, ZMAX = 4;
+function updateZoomUi() { $('#zVal').textContent = Math.round(V.zoom * 100) + '%'; $('#zOut').disabled = V.zoom <= ZMIN; $('#zIn').disabled = V.zoom >= ZMAX; }
+const redrawZoomed = debounce(() => {
+  if (!V.doc) return;
+  const r = stage.getBoundingClientRect();
+  for (const b of stage.querySelectorAll('.pg')) {
+    drawInk(b);
+    const br = b.getBoundingClientRect();
+    const near = br.bottom > r.top - r.height && br.top < r.bottom + r.height;
+    if (near || V.mode === 'page') { delete b.dataset.done; drawPage(b, V.token); }
+    else delete b.dataset.done; // 화면 밖 페이지는 보일 때 다시 그린다
+  }
+  if (io) for (const b of stage.querySelectorAll('.pg')) { io.unobserve(b); io.observe(b); }
+}, 180);
+function setZoom(z, cx, cy) {
+  z = Math.min(ZMAX, Math.max(ZMIN, Math.round(z * 100) / 100));
+  if (!V.doc || z === V.zoom) return;
+  const r = stage.getBoundingClientRect();
+  if (cx == null) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+  const ax = cx - r.left, ay = cy - r.top;
+  const ox = stage.scrollLeft + ax, oy = stage.scrollTop + ay;
+  const k = z / V.zoom;
+  V.zoom = z;
+  for (const b of stage.querySelectorAll('.pg')) {
+    b.style.width = Math.round(b.dataset.bw * z) + 'px';
+    b.style.height = Math.round(b.dataset.bh * z) + 'px';
+  }
+  stage.classList.toggle('zoomed', z > 1);
+  stage.scrollLeft = ox * k - ax;
+  stage.scrollTop = oy * k - ay;
+  updateZoomUi();
+  redrawZoomed();
+}
+$('#zIn').addEventListener('click', () => setZoom(V.zoom >= 2 ? V.zoom + 1 : V.zoom + 0.5));
+$('#zOut').addEventListener('click', () => setZoom(V.zoom > 2 ? V.zoom - 1 : V.zoom - 0.5));
+$('#zVal').addEventListener('click', () => setZoom(V.zoom > 1 ? 1 : 2));
+stage.addEventListener('wheel', e => {
+  if (!V.inking || !(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  setZoom(V.zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+}, { passive: false });
+
+const G = { pts: new Map(), g: null };
+const gMid = () => { const a = [...G.pts.values()]; return a.length > 1 ? { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2, d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) } : { x: a[0].x, y: a[0].y, d: 0 }; };
+stage.addEventListener('pointerdown', e => {
+  if (!V.inking) return;
+  const panOnly = V.tool === 'hand' || (e.pointerType === 'touch' && V.penSeen);
+  if (e.pointerType !== 'touch' && !panOnly && !G.g) return; // 펜, 마우스는 그대로 그린다
+  G.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (G.g || panOnly || G.pts.size >= 2) {
+    e.stopPropagation(); e.preventDefault();
+    if (G.pts.size >= 2) inkAbort();
+    const m = gMid();
+    G.g = { z0: V.zoom, d0: m.d, x: m.x, y: m.y, n: G.pts.size };
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+}, true);
+stage.addEventListener('pointermove', e => {
+  if (!G.pts.has(e.pointerId)) return;
+  G.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!G.g) return;
+  e.stopPropagation(); e.preventDefault();
+  const m = gMid();
+  if (G.pts.size !== G.g.n) { G.g = { z0: V.zoom, d0: m.d, x: m.x, y: m.y, n: G.pts.size }; return; }
+  if (G.pts.size >= 2 && G.g.d0 > 10) setZoom(G.g.z0 * m.d / G.g.d0, m.x, m.y);
+  stage.scrollLeft -= m.x - G.g.x; stage.scrollTop -= m.y - G.g.y;
+  G.g.x = m.x; G.g.y = m.y;
+}, true);
+const gEnd = e => {
+  if (!G.pts.delete(e.pointerId)) return;
+  if (G.g) { e.stopPropagation(); if (G.pts.size) { const m = gMid(); G.g = { z0: V.zoom, d0: m.d, x: m.x, y: m.y, n: G.pts.size }; } else G.g = null; }
+};
+stage.addEventListener('pointerup', gEnd, true);
+stage.addEventListener('pointercancel', gEnd, true);
 
 /* ---------- 구간 바로가기 ---------- */
 const marksOf = s => (s && Array.isArray(s.marks) ? s.marks : []);

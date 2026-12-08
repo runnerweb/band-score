@@ -394,3 +394,14 @@ dialog .row-btns{margin-top:6px;padding-top:16px;border-top:1px solid var(--line
 .lockbadge b{color:#ffb3ad}
 .lockbadge small{display:block;font-size:12px;font-weight:500;color:#a9aaae;margin-top:2px}
 body.locked #toast{bottom:calc(100px + var(--safe-b))}
+
+/* 필기 중 확대 */
+#stage.zoomed{overflow:auto}
+#stage.page-mode.zoomed{justify-content:flex-start;align-items:flex-start;padding:6px}
+#stage.page-mode.zoomed .pg{margin:auto}
+#stage.width-mode.zoomed{overflow-x:auto}
+#stage.inking.zoomed,#stage.zoomed .ink{cursor:crosshair}
+.zoomctl button{min-width:40px;font-size:16px;font-variant-numeric:tabular-nums}
+.zoomctl #zVal{min-width:60px;font-size:13.5px}
+.zoomctl button:disabled{opacity:.35;cursor:default}
+#inkBar [data-tool=hand].on{background:#f3f1ec;color:#111}
