@@ -495,3 +495,12 @@ body{overflow-x:hidden}
 .mk{right:auto;width:0;border-top:0}
 .mk span{left:-2px;top:auto;bottom:3px;transform:none;border-radius:5px 5px 5px 0;padding:2px 7px;font-size:11px}
 .mk i{position:absolute;left:-1px;top:0;width:3px;border-radius:2px;background:var(--red);opacity:.8}
+
+/* 구간 목록: 3칸만 보이고 스크롤 */
+.mpanel ul,.amlist{max-height:calc(40px * 3 + 6px * 2);overflow-y:auto;overscroll-behavior:contain;scroll-snap-type:y proximity;-webkit-overflow-scrolling:touch}
+.mpanel li,.amlist .amark{scroll-snap-align:start;flex:none}
+.amlist{display:flex;flex-direction:column;gap:6px}
+.amarks{max-height:none;overflow:visible}
+.mpanel ul.more,.amlist.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 22px),transparent);mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
+.mpanel ul.more.less,.amlist.more.less{-webkit-mask-image:linear-gradient(transparent,#000 22px,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(transparent,#000 22px,#000 calc(100% - 22px),transparent)}
+.mpanel ul.less:not(.more),.amlist.less:not(.more){-webkit-mask-image:linear-gradient(transparent,#000 22px);mask-image:linear-gradient(transparent,#000 22px)}

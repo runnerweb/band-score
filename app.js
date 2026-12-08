@@ -861,6 +861,16 @@ function drawTags(box) {
     box.append(t);
   }
 }
+/* 3칸까지만 보이고 나머지는 스크롤: 위아래에 더 있으면 흐리게 표시 */
+function fadeMore(el) {
+  if (!el) return;
+  const upd = () => {
+    el.classList.toggle('more', el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+    el.classList.toggle('less', el.scrollTop > 2);
+  };
+  if (!el._fm) { el._fm = true; el.addEventListener('scroll', upd, { passive: true }); }
+  requestAnimationFrame(upd);
+}
 function renderMarks() {
   const ms = sortedMarks();
   const chips = $('#vChips');
@@ -870,6 +880,7 @@ function renderMarks() {
     ? ms.map(m => `<li data-mk="${esc(m.id)}"><button class="vbtn" data-act="go">${esc(m.label)} <span>· ${m.page}쪽</span></button><button class="vbtn" data-act="edit" aria-label="${esc(m.label)} 고치기">✎</button></li>`).join('')
     : '<li class="hint">아직 구간이 없습니다.</li>';
   for (const b of stage.querySelectorAll('.pg')) drawTags(b);
+  fadeMore($('#mkList'));
   updateChrome();
 }
 /* 지금 보고 있는 위치의 구간을 빨간 칩으로 표시 */
@@ -1032,7 +1043,7 @@ async function saveMark(label) {
 $('#vMarks').addEventListener('click', () => {
   if (V.placing) { V.moveId = null; return stopPlacing(); }
   const p = $('#marksPanel'); p.hidden = !p.hidden;
-  if (!p.hidden) { if (V.inking) setInking(false); $('#metro').hidden = $('#audioPanel').hidden = true; renderAudio(); }
+  if (!p.hidden) { if (V.inking) setInking(false); $('#metro').hidden = $('#audioPanel').hidden = true; renderAudio(); fadeMore($('#mkList')); }
   showChrome(p.hidden); updateChrome();
 });
 $('#mkAdd').addEventListener('click', () => {
@@ -1262,14 +1273,15 @@ function renderAudio() {
     : LOCK ? '리더를 따라가는 중이라 내 음원으로는 악보를 넘기지 않습니다.'
     : `구간 ${linked}/${ms.length}개 연결됨 · 악보 칩을 누르면 음원도 그 지점으로 갑니다.`;
   $('#aMarks').innerHTML = ms.length
-    ? '<p class="ainfo">구간 연결: 노래가 그 구간에 왔을 때 [지금]을 누르세요.</p>' + ms.map(m => `
+    ? '<p class="ainfo">구간 연결: 노래가 그 구간에 왔을 때 [지금]을 누르세요.</p><div class="amlist">' + ms.map(m => `
       <div class="amark${A.followMark === m.id ? ' now' : ''}" data-mk="${esc(m.id)}">
         <span>${esc(m.label)}<i>${m.t != null ? fmt1(m.t) : '시간 없음'}</i></span>
         <button class="vbtn" data-a="set" aria-label="${esc(m.label)}에 지금 위치 연결">지금</button>
         <button class="vbtn" data-a="go" ${m.t == null ? 'disabled' : ''} aria-label="${esc(m.label)}부터 재생">▶</button>
         <button class="vbtn${A.loopMark === m.id ? ' on' : ''}" data-a="loop" ${m.t == null ? 'disabled' : ''} aria-label="${esc(m.label)} 반복">↻</button>
-      </div>`).join('')
+      </div>`).join('') + '</div>'
     : '<p class="ainfo">악보에 구간(Verse, Chorus…)을 표시해 두면 구간마다 음원 시간을 연결해 "코러스만 반복"을 할 수 있습니다.</p>';
+  fadeMore($('#aMarks .amlist'));
 }
 /* 음원 위치에 맞춰 악보 넘기기: 연결된 시간을 지나면 그 구간으로 이동 */
 function audioFollow() {
