@@ -1322,6 +1322,7 @@ YTA.addEventListener('yterror', e => {
 YTA.addEventListener('ratefix', e => toast(`유튜브는 이 속도를 지원하지 않아 ${e.detail}배로 재생합니다`, 3500));
 function placeYt() {
   const w = $('#ytWrap'); if (w.hidden) return;
+  w.classList.toggle('big', !!S.cfg.ytBig);
   const p = $('#audioPanel');
   const pos = S.cfg.ytPos;
   w.classList.toggle('moved', !!pos);
@@ -1343,7 +1344,7 @@ function ytArea(w) {
   const w = $('#ytWrap'), g = $('#ytGrip');
   let d = null, lastTap = 0;
   g.addEventListener('pointerdown', e => {
-    if (LOCK) return;
+    if (LOCK || e.target.closest('#ytSize')) return;
     e.preventDefault();
     const a = ytArea(w), hr = a.host.getBoundingClientRect(), r = w.getBoundingClientRect();
     d = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, hr, a, moved: false, sx: e.clientX, sy: e.clientY };
@@ -1367,6 +1368,9 @@ function ytArea(w) {
     d = null;
   };
   g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+  // 크기: 기본은 작게(절반), ⤢ 로 원래 크기와 전환
+  const size = () => { w.classList.toggle('big', !!S.cfg.ytBig); $('#ytSize').setAttribute('aria-label', S.cfg.ytBig ? '유튜브 창 작게' : '유튜브 창 크게'); };
+  $('#ytSize').addEventListener('click', e => { e.stopPropagation(); S.cfg.ytBig = !S.cfg.ytBig; DB.put('kv', S.cfg, 'cfg'); size(); placeYt(); });
 }
 addEventListener('resize', debounce(placeYt, 120));
 
