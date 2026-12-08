@@ -549,3 +549,15 @@ body{overflow-x:hidden}
 #viewer .amark span{font-size:13.5px}
 #viewer .apanel.compact #aMain{gap:8px}
 #viewer .apanel.compact #aMain>.row-btns+.row-btns{margin-top:0}
+
+/* 구간 바로가기 카드 간격 정리 */
+#viewer .mpanel{gap:10px}
+#viewer .mpanel>b{display:block;line-height:1.3}
+#viewer .mkaudio{gap:8px;padding:2px 0 10px;border-bottom:1px solid #ffffff12}
+#viewer .mpanel ul{gap:6px}
+#viewer .mpanel li{gap:6px;align-items:center}
+#viewer .mpanel li .vbtn[data-act=edit]{flex:none;width:36px;min-width:36px;padding:0}
+#viewer .mpanel li .hint,#viewer .mpanel .hint{padding:6px 2px}
+#viewer #mkAdd{width:100%;margin-top:2px}
+#viewer #mkHelp{margin-top:-4px;font-size:12px;line-height:1.45}
+#viewer .mpanel>b{font-size:15px}
