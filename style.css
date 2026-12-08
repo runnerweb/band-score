@@ -504,3 +504,34 @@ body{overflow-x:hidden}
 .mpanel ul.more,.amlist.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 22px),transparent);mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
 .mpanel ul.more.less,.amlist.more.less{-webkit-mask-image:linear-gradient(transparent,#000 22px,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(transparent,#000 22px,#000 calc(100% - 22px),transparent)}
 .mpanel ul.less:not(.more),.amlist.less:not(.more){-webkit-mask-image:linear-gradient(transparent,#000 22px);mask-image:linear-gradient(transparent,#000 22px)}
+
+/* ===== 악보 화면 버튼 약 30% 축소 ===== */
+#viewer{--row:28px}
+#viewer .vbtn{min-height:28px;min-width:28px;padding:0 10px;border-radius:9px;font-size:12.5px;gap:5px}
+#viewer .vbtn::before{width:14px!important;height:14px!important}
+#viewer #vBack{width:30px;min-height:30px;padding:0;font-size:0;gap:0}
+#viewer #vBack::before{width:15px!important;height:15px!important}
+#viewer .seg{border-radius:9px;padding:2px}
+#viewer .seg button{min-height:24px;padding:0 9px;font-size:12px;border-radius:7px}
+#viewer .vpage{font-size:12px;padding:4px 9px}
+#viewer .vtop{gap:7px;padding-top:calc(7px + var(--safe-t));padding-bottom:7px}
+#viewer .chip{min-height:26px;padding:0 10px 0 6px;font-size:12.5px;gap:5px}
+#viewer .chip i{width:14px;height:14px;font-size:9px}
+#viewer select{min-height:28px;font-size:12.5px;border-radius:9px}
+#viewer .metro{padding:12px;gap:8px;border-radius:16px}
+#viewer .amark .vbtn,#viewer .amark .vbtn{min-width:32px;padding:0 8px}
+#viewer .mkaudio .vbtn,#viewer .apanel.compact .row-btns .vbtn,#viewer .apanel.compact select{min-height:28px}
+#viewer .mkaudio span{font-size:12px;min-width:44px}
+#viewer .mpanel ul,#viewer .amlist{max-height:calc(var(--row) * 3 + 6px * 2)}
+#viewer .mpanel li,#viewer .amark{min-height:var(--row)}
+#viewer .acollapse{min-height:24px;padding:0 9px;font-size:12px}
+#viewer .ayt input{min-height:30px;border-radius:9px}
+#viewer .afollow .vbtn{padding:0 10px}
+#viewer .amini{width:36px;height:36px;font-size:11px}
+#viewer .sw{width:27px;height:27px;border-width:2px}
+#viewer .inkbar{gap:6px}
+.lockzoom button{min-height:24px}
+@media (max-width:700px){
+  #viewer .tools .vbtn{width:31px;min-width:31px;padding:0;font-size:0;gap:0}
+  #viewer .tools .vbtn::before{width:15px!important;height:15px!important}
+}

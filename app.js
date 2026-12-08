@@ -1328,7 +1328,9 @@ function placeYt() {
   w.classList.toggle('up', !pos && !p.hidden && innerWidth <= 600);
   if (!pos) { w.style.left = w.style.top = ''; return; }
   const a = ytArea(w);
-  w.style.left = Math.round(a.x0 + pos.x * a.mx) + 'px'; w.style.top = Math.round(a.y0 + pos.y * a.my) + 'px';
+  // 화면 밖으로 나가지 않게 실제 화면 크기로 한 번 더 제한
+  const L = Math.min(Math.round(a.x0 + pos.x * a.mx), innerWidth - w.offsetWidth - 6), T = Math.min(Math.round(a.y0 + pos.y * a.my), innerHeight - w.offsetHeight - 6);
+  w.style.left = Math.max(6, L) + 'px'; w.style.top = Math.max(a.y0, T) + 'px';
 }
 /* 옮길 수 있는 범위: 위 메뉴 아래부터 화면 끝까지 (메뉴 버튼을 가리지 않게) */
 function ytArea(w) {
