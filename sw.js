@@ -1,6 +1,6 @@
 /* 오프라인 캐시: 앱 화면과 라이브러리를 저장해 두고, 인터넷이 없어도 열리게 한다.
    새 버전을 배포하면 VERSION 값을 올린다. */
-const VERSION = 'v25';
+const VERSION = 'v26';
 const CACHE = 'band-score-' + VERSION;
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'db.js', 'sync.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',

@@ -535,3 +535,17 @@ body{overflow-x:hidden}
   #viewer .tools .vbtn{width:31px;min-width:31px;padding:0;font-size:0;gap:0}
   #viewer .tools .vbtn::before{width:15px!important;height:15px!important}
 }
+
+/* 음원 카드 간격 정리: 묶음끼리 10px, 묶음 사이 구분선 */
+#viewer .apanel{gap:10px}
+#viewer #aMain,#viewer #aEmpty{display:flex;flex-direction:column;gap:10px}
+#viewer #aMain>.row-btns+.row-btns{margin-top:-4px}
+#viewer #aLoopInfo{margin-top:-4px;font-size:12px}
+#viewer .afollow,#viewer #aMarks,#viewer #aMain>.row-btns:last-child{border-top:1px solid #ffffff12;padding-top:10px}
+#viewer .afollow .ainfo{font-size:12px;line-height:1.4}
+#viewer .amarks{gap:8px}
+#viewer .amarks>.ainfo{font-size:12px}
+#viewer .amark{gap:6px}
+#viewer .amark span{font-size:13.5px}
+#viewer .apanel.compact #aMain{gap:8px}
+#viewer .apanel.compact #aMain>.row-btns+.row-btns{margin-top:0}
