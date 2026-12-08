@@ -176,9 +176,10 @@
   <div id="audioPanel" class="metro apanel" hidden>
     <div class="ahead"><b>연습 음원</b><span id="aName"></span></div>
     <div id="aEmpty">
-      <p class="ainfo">이 곡에 연습 음원이 없습니다. MP3, M4A, WAV 파일을 추가하세요. 밴드에 연결되어 있으면 멤버와 공유됩니다(50MB 이하).</p>
-      <label class="vbtn primary file">음원 추가<input id="aFile" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac"></label>
+      <p class="ainfo">이 곡에 연습 음원이 없습니다. MP3, M4A, WAV 파일을 추가하거나 유튜브 링크를 붙여넣으세요. 밴드에 연결되어 있으면 멤버와 공유됩니다(파일은 50MB 이하).</p>
+      <label class="vbtn primary file">음원 파일 추가<input id="aFile" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac"></label>
     </div>
+    <form id="aYtForm" class="ayt"><input id="aYtUrl" type="url" inputmode="url" autocomplete="off" placeholder="유튜브 링크를 붙여넣으세요" aria-label="유튜브 링크"><button class="vbtn" type="submit">유튜브 불러오기</button></form>
     <div id="aMain" hidden>
       <div class="atime"><span id="aCur">0:00</span><input id="aSeek" type="range" min="0" max="1000" value="0" aria-label="재생 위치"><span id="aDur">0:00</span></div>
       <div class="row-btns">
@@ -197,11 +198,13 @@
       <div id="aMarks" class="amarks"></div>
       <div class="row-btns">
         <label class="vbtn file">음원 바꾸기<input id="aFile2" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac"></label>
+        <button class="vbtn" id="aYtShow" type="button">유튜브로 바꾸기</button>
         <button class="vbtn" id="aDel">음원 삭제</button>
       </div>
     </div>
   </div>
   <button id="aMini" class="amini" hidden aria-label="음원 일시정지">❚❚</button>
+  <div id="ytWrap" class="ytwrap" hidden><div id="ytPlayer"></div></div>
   <div id="metro" class="metro" hidden>
     <div class="mtop"><b id="mBpm">120</b><span>BPM</span></div>
     <input id="mRange" type="range" min="40" max="240" value="120" aria-label="템포">

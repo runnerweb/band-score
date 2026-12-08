@@ -451,3 +451,13 @@ body{overflow-x:hidden}
 .afollow .ainfo{flex:1;min-width:0}
 .amark.now span{color:var(--red)}
 .amark.now span::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--red);margin-right:6px;vertical-align:middle}
+
+/* 유튜브 음원 */
+.ayt{display:flex;gap:8px;margin:0}
+.ayt input{flex:1;min-width:0;min-height:40px;border-radius:12px;background:#ffffff0b;border:1px solid #ffffff17;color:#fff;padding:0 12px;font-size:16px}
+.ayt input::placeholder{color:#8d8f95}
+.ayt .vbtn{flex:none}
+.ytwrap{position:absolute;z-index:5;right:max(12px,var(--safe-r));bottom:calc(86px + var(--safe-b));width:clamp(200px,44vw,340px);aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;
+  box-shadow:0 18px 40px -10px #000,0 0 0 1px #ffffff1f}
+.ytwrap.up{bottom:auto;top:calc(var(--vtop-h,112px) + 10px)}
+.ytwrap iframe,.ytwrap #ytPlayer{width:100%;height:100%;display:block;border:0}

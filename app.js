@@ -68,7 +68,7 @@ function renderSongs() {
     <li class="row" data-id="${esc(s.id)}">
       <button class="mono${s.audio ? ' has-audio' : ''}" data-act="open" tabindex="-1" aria-hidden="true">${esc(initial(s.title))}</button>
       <button class="open" data-act="open"><span class="t">${esc(s.title)}</span>${s.artist ? `<span class="sub">${esc(s.artist)}</span>` : ''}</button>
-      <span class="meta">${s.key ? `<b class="key">${esc(s.key)}</b>` : ''}${s.bpm ? `<span class="bpm">${esc(s.bpm)} BPM</span>` : ''}${s.audio ? '<span class="aud">음원</span>' : ''}<span class="pg-n">${esc(s.pages || '?')}쪽</span>${s.synced ? '<span class="cloud">공유</span>' : ''}</span>
+      <span class="meta">${s.key ? `<b class="key">${esc(s.key)}</b>` : ''}${s.bpm ? `<span class="bpm">${esc(s.bpm)} BPM</span>` : ''}${s.audio ? `<span class="aud">${isYt(s.audio) ? '유튜브' : '음원'}</span>` : ''}<span class="pg-n">${esc(s.pages || '?')}쪽</span>${s.synced ? '<span class="cloud">공유</span>' : ''}</span>
       <button class="icon" data-act="edit" aria-label="${esc(s.title)} 정보 편집">⋯</button>
     </li>`).join('');
   $('#songsEmpty').hidden = S.songs.length > 0;
@@ -338,6 +338,7 @@ function closeViewer() {
   stage.innerHTML = '';
   V.song = null; V.doc = null;
   wake(false);
+  renderSongs(); // 뷰어에서 바꾼 음원·구간 표시를 목록에 반영
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 $('#vBack').addEventListener('click', () => { if (location.hash === '#play') history.back(); else closeViewer(); });
@@ -984,9 +985,100 @@ $('#mkDel').addEventListener('click', async () => {
 });
 
 /* ---------- 연습 음원 ---------- */
-const AU = new Audio();
-AU.preload = 'auto';
-try { AU.preservesPitch = true; AU.webkitPreservesPitch = true; } catch (_) {}
+const NA = new Audio();
+NA.preload = 'auto';
+try { NA.preservesPitch = true; NA.webkitPreservesPitch = true; } catch (_) {}
+
+/* 유튜브 플레이어를 <audio>처럼 쓰기 위한 어댑터 (IFrame Player API) */
+const ytId = u => {
+  u = String(u || '').trim();
+  if (/^[\w-]{11}$/.test(u)) return u;
+  try {
+    const x = new URL(/^https?:/i.test(u) ? u : 'https://' + u);
+    const h = x.hostname.replace(/^(www|m|music)\./, '');
+    let id = '';
+    if (h === 'youtu.be') id = x.pathname.slice(1).split('/')[0];
+    else if (h === 'youtube.com' || h === 'youtube-nocookie.com') {
+      id = x.searchParams.get('v') || '';
+      const m = x.pathname.match(/^\/(?:shorts|embed|live|v)\/([\w-]{11})/);
+      if (!id && m) id = m[1];
+    }
+    return /^[\w-]{11}$/.test(id) ? id : null;
+  } catch (_) { return null; }
+};
+let ytApi = null;
+function loadYtApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  if (ytApi) return ytApi;
+  ytApi = new Promise((res, rej) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (prev) try { prev(); } catch (_) {} res(); };
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = () => { ytApi = null; rej(new Error('유튜브에 연결할 수 없습니다. 인터넷 연결을 확인하세요')); };
+    document.head.append(s);
+    setTimeout(() => { if (!(window.YT && window.YT.Player)) { ytApi = null; rej(new Error('유튜브 플레이어를 불러오지 못했습니다')); } }, 15000);
+  });
+  return ytApi;
+}
+class YtAudio extends EventTarget {
+  constructor() { super(); this.p = null; this.vid = null; this.st = -1; this.pend = null; this.rate = 1; this.dur = 0; this.title = ''; }
+  get paused() { return !(this.st === 1 || this.st === 3); }
+  get duration() { const d = this.p && this.p.getDuration ? this.p.getDuration() : 0; if (d) this.dur = d; return this.dur; }
+  get currentTime() { if (this.pend != null) return this.pend; return this.p && this.p.getCurrentTime ? this.p.getCurrentTime() || 0 : 0; }
+  set currentTime(t) {
+    t = Math.max(0, +t || 0);
+    if (!this.p || !this.p.seekTo || this.st === -1 || this.st === 5) this.pend = t; // 아직 시작 전: 재생할 때 옮긴다
+    else this.p.seekTo(t, true);
+    this.dispatchEvent(new Event('timeupdate'));
+  }
+  get playbackRate() { return this.rate; }
+  set playbackRate(r) { this.rate = +r || 1; if (this.p && this.p.setPlaybackRate) this.p.setPlaybackRate(this.rate); }
+  set defaultPlaybackRate(_) {}
+  play() {
+    if (!this.p || !this.p.playVideo) return Promise.reject(new Error('유튜브 플레이어가 아직 준비되지 않았습니다'));
+    if (this.pend != null && this.st !== -1 && this.st !== 5) { this.p.seekTo(this.pend, true); this.pend = null; }
+    this.p.playVideo(); return Promise.resolve();
+  }
+  pause() { if (this.p && this.p.pauseVideo && !this.paused) this.p.pauseVideo(); }
+  stop() { if (this.p && this.p.stopVideo) try { this.p.stopVideo(); } catch (_) {} this.st = -1; this.pend = null; }
+  async load(id) {
+    await loadYtApi();
+    this.pend = null; this.dur = 0; this.title = '';
+    if (this.p && this.vid === id) return;
+    this.vid = id;
+    if (this.p) { this.st = -1; this.p.cueVideoById(id); return this.ready(); }
+    await new Promise((res, rej) => {
+      this.p = new YT.Player('ytPlayer', {
+        videoId: id,
+        playerVars: { playsinline: 1, rel: 0, origin: location.origin },
+        events: {
+          onReady: () => { this.p.setPlaybackRate(this.rate); res(); },
+          onStateChange: e => this.state(e.data),
+          onPlaybackRateChange: e => { if (Math.abs(e.data - this.rate) > 0.01) this.dispatchEvent(new CustomEvent('ratefix', { detail: e.data })); },
+          onError: e => { this.dispatchEvent(new CustomEvent('yterror', { detail: e.data })); rej(new Error('yt ' + e.data)); }
+        }
+      });
+    });
+    this.meta();
+  }
+  ready() { return new Promise(r => setTimeout(() => { this.meta(); r(); }, 300)); }
+  meta() {
+    try { const d = this.p.getVideoData(); if (d && d.title) this.title = d.title; } catch (_) {}
+    this.dispatchEvent(new Event('loadedmetadata'));
+  }
+  state(s) {
+    const was = this.paused; this.st = s;
+    if (s === 1 && this.pend != null) { const t = this.pend; this.pend = null; this.p.seekTo(t, true); }
+    if (s === 1 || s === 5) this.meta();
+    if (was && !this.paused) this.dispatchEvent(new Event('play'));
+    else if (!was && this.paused) this.dispatchEvent(new Event(s === 0 ? 'ended' : 'pause'));
+    else if (s === 0) this.dispatchEvent(new Event('ended'));
+  }
+}
+const YTA = new YtAudio();
+let AU = NA;
+const isYt = a => !!(a && a.kind === 'yt');
 const A = { songId: null, url: null, a: null, b: null, loop: false, loopMark: null, raf: 0, loading: false, followMark: null };
 let seeking = false;
 const fmt = t => { if (!isFinite(t) || t < 0) t = 0; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; };
@@ -995,9 +1087,13 @@ const audioReady = () => !!(V.song && A.url && A.songId === V.song.id);
 
 function audioReset() {
   AU.pause();
-  if (A.url) { URL.revokeObjectURL(A.url); A.url = null; }
-  AU.removeAttribute('src');
-  try { AU.load(); } catch (_) {}
+  if (A.url && A.url.startsWith('blob:')) URL.revokeObjectURL(A.url);
+  A.url = null;
+  NA.removeAttribute('src');
+  try { NA.load(); } catch (_) {}
+  if (AU === YTA) YTA.stop();
+  AU = NA;
+  $('#ytWrap').hidden = true;
   Object.assign(A, { songId: null, a: null, b: null, loop: false, loopMark: null, followMark: null });
   $('#aCur').textContent = '0:00'; $('#aSeek').value = 0;
   $('#aMini').hidden = true;
@@ -1008,6 +1104,18 @@ async function audioLoad(song) {
   if (A.loading) return false;
   A.loading = true;
   try {
+    if (isYt(song.audio)) {
+      audioReset();
+      $('#ytWrap').hidden = false; placeYt();
+      AU = YTA;
+      A.songId = song.id; A.url = 'yt:' + song.audio.id;
+      YTA.rate = +$('#aRate').value;
+      try { await YTA.load(song.audio.id); }
+      catch (e) { if (!/^yt /.test(e.message)) { audioReset(); toast(e.message, 4000); return false; } }
+      if (!V.song || V.song.id !== song.id) return false;
+      if (YTA.title && song.audio.name !== YTA.title) { song.audio = { ...song.audio, name: YTA.title }; saveSong(song); }
+      return true;
+    }
     let rec = await DB.get('audio', song.id);
     if ((!rec || rec.v !== song.audio.v) && Sync.isOn() && !song.audio.local) {
       toast('연습 음원을 받는 중…', 60000);
@@ -1037,7 +1145,11 @@ function renderAudio() {
   if (!s) return;
   const has = !!s.audio;
   $('#aEmpty').hidden = has; $('#aMain').hidden = !has;
-  $('#aName').textContent = has ? s.audio.name + (s.audio.local ? ' · 이 기기에만 있음' : '') : '';
+  $('#aName').textContent = has ? (isYt(s.audio) ? '유튜브 · ' : '') + s.audio.name + (s.audio.local ? ' · 이 기기에만 있음' : '') : '';
+  $('#aYtForm').hidden = has && !A.ytEdit;
+  $('#aYtUrl').placeholder = has ? '바꿀 유튜브 링크를 붙여넣으세요' : '유튜브 링크를 붙여넣으세요';
+  $('#ytWrap').hidden = !(V.open && audioReady() && AU === YTA);
+  placeYt();
   $('#aDur').textContent = fmt(audioReady() ? AU.duration : 0);
   $('#aPlay').textContent = AU.paused ? '재생' : '일시정지';
   $('#aLoop').textContent = A.loop ? '반복 켬' : '반복 끔';
@@ -1089,12 +1201,26 @@ function audioTick() {
   }
   A.raf = AU.paused ? 0 : requestAnimationFrame(audioTick);
 }
-AU.addEventListener('play', () => { if (!A.raf) A.raf = requestAnimationFrame(audioTick); renderAudio(); });
-AU.addEventListener('pause', renderAudio);
-AU.addEventListener('loadedmetadata', () => { AU.playbackRate = +$('#aRate').value; renderAudio(); audioTick(); });
-AU.addEventListener('timeupdate', () => { if (!A.raf) audioTick(); });
-AU.addEventListener('ended', () => { if (A.loop) { AU.currentTime = A.a || 0; AU.play().catch(() => {}); } else renderAudio(); });
-AU.addEventListener('error', () => { if (A.url) toast('이 음원 형식은 이 기기에서 재생할 수 없습니다. MP3로 바꿔보세요', 4000); });
+for (const el of [NA, YTA]) {
+  el.addEventListener('play', () => { if (el !== AU) return; if (!A.raf) A.raf = requestAnimationFrame(audioTick); renderAudio(); });
+  el.addEventListener('pause', () => { if (el === AU) renderAudio(); });
+  el.addEventListener('loadedmetadata', () => { if (el !== AU) return; if (el === NA) AU.playbackRate = +$('#aRate').value; renderAudio(); audioTick(); });
+  el.addEventListener('timeupdate', () => { if (el === AU && !A.raf) audioTick(); });
+  el.addEventListener('ended', () => { if (el !== AU) return; if (A.loop) { AU.currentTime = A.a || 0; AU.play().catch(() => {}); } else renderAudio(); });
+}
+NA.addEventListener('error', () => { if (A.url && AU === NA) toast('이 음원 형식은 이 기기에서 재생할 수 없습니다. MP3로 바꿔보세요', 4000); });
+YTA.addEventListener('yterror', e => {
+  const c = e.detail;
+  toast(c === 101 || c === 150 ? '이 영상은 올린 사람이 다른 앱에서 재생하지 못하게 막아 두었습니다. 다른 영상을 고르세요'
+    : c === 100 ? '영상을 찾을 수 없습니다(삭제되었거나 비공개)' : c === 2 ? '유튜브 링크가 올바르지 않습니다' : '유튜브 영상을 재생할 수 없습니다 (' + c + ')', 5000);
+});
+YTA.addEventListener('ratefix', e => toast(`유튜브는 이 속도를 지원하지 않아 ${e.detail}배로 재생합니다`, 3500));
+function placeYt() {
+  const w = $('#ytWrap'); if (w.hidden) return;
+  const p = $('#audioPanel');
+  w.classList.toggle('up', !p.hidden && innerWidth <= 600);
+}
+addEventListener('resize', debounce(placeYt, 120));
 
 function audioPlay() {
   if (A.loop && A.b != null && (AU.currentTime >= A.b || AU.currentTime < (A.a || 0))) AU.currentTime = A.a || 0;
@@ -1105,6 +1231,24 @@ async function audioToggle() {
   if (audioReady()) return AU.paused ? audioPlay() : AU.pause(); // 탭 직후 바로 재생해야 iPhone에서도 소리가 난다
   if (await audioLoad(V.song)) audioPlay();
 }
+async function addYoutube(url) {
+  const s = V.song; if (!s) return;
+  const id = ytId(url);
+  if (!id) return toast('유튜브 영상 링크를 붙여넣으세요 (youtube.com/watch?v=… 또는 youtu.be/…)', 4000);
+  const old = s.audio;
+  audioReset();
+  if (old && !isYt(old)) { // 파일 음원을 유튜브로 바꾸면 저장 공간을 비운다
+    if (!old.local && Sync.isOn()) { try { await Sync.removeAudio(s.id); } catch (_) {} }
+    await DB.del('audio', s.id);
+  }
+  s.audio = { kind: 'yt', id, name: '유튜브 영상', v: Date.now() };
+  A.ytEdit = false; $('#aYtUrl').value = '';
+  await saveSong(s);
+  renderAudio();
+  if (await audioLoad(s)) toast(Sync.isOn() ? '유튜브 영상을 연결하고 멤버와 공유했습니다' : '유튜브 영상을 연결했습니다');
+}
+$('#aYtForm').addEventListener('submit', e => { e.preventDefault(); addYoutube($('#aYtUrl').value); });
+$('#aYtShow').addEventListener('click', () => { A.ytEdit = !A.ytEdit; renderAudio(); if (A.ytEdit) $('#aYtUrl').focus(); });
 async function addAudio(file) {
   const s = V.song;
   if (!s || !file) return;
@@ -1188,8 +1332,8 @@ $('#aMarks').addEventListener('click', async e => {
 });
 $('#aDel').addEventListener('click', async () => {
   const s = V.song; if (!s || !s.audio) return;
-  if (!(await ask(`'${s.audio.name}' 음원을 삭제할까요?${!s.audio.local && Sync.isOn() ? ' 밴드 멤버 모두에게서 지워집니다.' : ''}`, '삭제'))) return;
-  if (!s.audio.local && Sync.isOn()) { try { await Sync.removeAudio(s.id); } catch (e) { toast(e.message); } }
+  if (!(await ask(`'${s.audio.name}' ${isYt(s.audio) ? '유튜브 연결을' : '음원을'} 삭제할까요?${!s.audio.local && Sync.isOn() ? ' 밴드 멤버 모두에게서 지워집니다.' : ''}`, '삭제'))) return;
+  if (!s.audio.local && !isYt(s.audio) && Sync.isOn()) { try { await Sync.removeAudio(s.id); } catch (e) { toast(e.message); } }
   audioReset();
   await DB.del('audio', s.id);
   s.audio = null;
