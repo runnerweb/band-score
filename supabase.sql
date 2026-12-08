@@ -40,19 +40,58 @@ create table if not exists public.annotations (
   primary key (band, song_id, page)
 );
 
+-- 3-1) 연습 음원 정보 (파일은 저장소의 scores/밴드코드/audio/ 아래)
+alter table public.songs add column if not exists audio jsonb;
+
+-- 3-2) 합주 일정
+create table if not exists public.events (
+  id          text primary key,
+  band        text not null,
+  title       text not null default '합주',
+  starts      text not null,          -- 'YYYY-MM-DDTHH:mm' (한국 시간 그대로)
+  ends        text default '',        -- 'HH:mm'
+  place       text default '',
+  set_id      text,
+  memo        text default '',
+  updated_at  timestamptz not null default now()
+);
+create index if not exists events_band_idx on public.events (band);
+
+-- 3-3) 참석 여부 (멤버마다 한 줄)
+create table if not exists public.rsvps (
+  band        text not null,
+  event_id    text not null,
+  name        text not null,
+  status      text not null,          -- yes / maybe / no
+  updated_at  timestamptz not null default now(),
+  primary key (band, event_id, name)
+);
+
 -- 4) 접근 권한
 --    이 프로젝트를 우리 밴드만 쓴다는 전제로, anon key 를 가진 사람은 읽고 쓸 수 있게 합니다.
 --    anon key 와 프로젝트 URL 은 멤버끼리만 공유하세요.
 alter table public.songs       enable row level security;
 alter table public.setlists    enable row level security;
 alter table public.annotations enable row level security;
+alter table public.events      enable row level security;
+alter table public.rsvps       enable row level security;
 
 drop policy if exists "band members" on public.songs;
 drop policy if exists "band members" on public.setlists;
 drop policy if exists "band members" on public.annotations;
+drop policy if exists "band members" on public.events;
+drop policy if exists "band members" on public.rsvps;
 create policy "band members" on public.songs       for all to anon, authenticated using (true) with check (true);
 create policy "band members" on public.setlists    for all to anon, authenticated using (true) with check (true);
 create policy "band members" on public.annotations for all to anon, authenticated using (true) with check (true);
+create policy "band members" on public.events      for all to anon, authenticated using (true) with check (true);
+create policy "band members" on public.rsvps       for all to anon, authenticated using (true) with check (true);
+
+-- 4-1) 테이블 사용 권한
+--    최근 Supabase 프로젝트는 SQL로 만든 테이블에 앱(Publishable key)의 접근 권한을 자동으로 주지 않습니다.
+--    이 줄이 없으면 앱에서 "permission denied for table songs" 오류가 납니다.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.songs, public.setlists, public.annotations, public.events, public.rsvps to anon, authenticated;
 
 -- 5) 악보 PDF 저장소 (비공개 버킷)
 insert into storage.buckets (id, name, public)

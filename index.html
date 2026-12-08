@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>합주 악보</title>
-<meta name="claude:search" content="밴드 합주용 PDF 악보 뷰어 웹앱. PDF 악보를 올려 곡 목록과 셋리스트를 만들고, 태블릿과 폰에서 탭·스와이프·블루투스 페달로 페이지를 넘기며 펜으로 필기하고 메트로놈을 켭니다. 어두운 무대 위에 흰 악보가 놓인 모습으로, forScore나 BandHelper 같은 악보 앱과 비슷합니다.">
+<meta name="claude:search" content="밴드 합주용 PDF 악보 뷰어 웹앱. PDF 악보로 곡 목록과 셋리스트를 만들고, 태블릿과 폰에서 페이지를 넘기며 필기, 구간 바로가기, 연습 음원 구간 반복, 메트로놈, 합주 일정과 참석 관리를 합니다. 어두운 무대 위에 흰 악보가 놓인 모습으로, forScore나 BandHelper 같은 악보 앱과 비슷합니다.">
 <meta name="theme-color" content="#141517">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -46,6 +46,7 @@
   <nav class="tabs" aria-label="메뉴">
     <button data-tab="songs" class="on">곡</button>
     <button data-tab="sets">셋리스트</button>
+    <button data-tab="events">일정</button>
     <button data-tab="settings">밴드 연결</button>
   </nav>
   <button id="syncPill" class="pill" data-tab="settings"><i></i><span>혼자 쓰는 중</span></button>
@@ -53,6 +54,7 @@
 
 <main>
   <section id="tab-songs" class="view">
+    <button id="nextEv" class="nextev" data-tab="events" hidden></button>
     <div class="bar">
       <input id="q" type="search" placeholder="곡 제목, 아티스트 검색" aria-label="곡 검색">
       <label class="btn primary file">PDF 추가<input id="fileIn" type="file" accept="application/pdf,.pdf" multiple></label>
@@ -85,6 +87,14 @@
       <ol id="setSongs" class="list numbered"></ol>
       <div id="setSongsEmpty" class="empty small"><p><b>곡 추가</b>로 이 셋리스트에 곡을 넣으세요.</p></div>
     </div>
+  </section>
+
+  <section id="tab-events" class="view" hidden>
+    <div class="bar"><h2 class="grow">합주 일정</h2><button id="newEvent" class="btn primary">새 일정</button></div>
+    <p id="evErr" class="msg err" hidden></p>
+    <ul id="evList" class="evlist"></ul>
+    <div id="evEmpty" class="empty small"><h2>예정된 합주가 없습니다</h2><p><b>새 일정</b>으로 날짜, 장소, 연습할 셋리스트를 등록하면 멤버들이 참석 여부를 표시할 수 있습니다.</p></div>
+    <details id="evPast" class="evpast" hidden><summary></summary><ul class="evlist"></ul></details>
   </section>
 
   <section id="tab-settings" class="view" hidden>
@@ -131,6 +141,7 @@
       <button id="vMode" class="vbtn">폭 맞춤</button>
       <button id="vInk" class="vbtn">필기</button>
       <button id="vMarks" class="vbtn">구간</button>
+      <button id="vAudio" class="vbtn">음원</button>
       <button id="vMetro" class="vbtn">메트로놈</button>
       <button id="vFull" class="vbtn">전체화면</button>
       <div id="vRole" class="seg" hidden>
@@ -156,6 +167,34 @@
     <div class="seg" id="inkLayer"><button data-layer="band" class="on">밴드 공용</button><button data-layer="me">나만 보기</button></div>
     <button id="inkDone" class="vbtn primary">완료</button>
   </div>
+  <div id="audioPanel" class="metro apanel" hidden>
+    <div class="ahead"><b>연습 음원</b><span id="aName"></span></div>
+    <div id="aEmpty">
+      <p class="ainfo">이 곡에 연습 음원이 없습니다. MP3, M4A, WAV 파일을 추가하세요. 밴드에 연결되어 있으면 멤버와 공유됩니다(50MB 이하).</p>
+      <label class="vbtn primary file">음원 추가<input id="aFile" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac"></label>
+    </div>
+    <div id="aMain" hidden>
+      <div class="atime"><span id="aCur">0:00</span><input id="aSeek" type="range" min="0" max="1000" value="0" aria-label="재생 위치"><span id="aDur">0:00</span></div>
+      <div class="row-btns">
+        <button class="vbtn" id="aBack" aria-label="5초 뒤로">−5초</button>
+        <button class="vbtn primary" id="aPlay">재생</button>
+        <button class="vbtn" id="aFwd" aria-label="5초 앞으로">+5초</button>
+        <select id="aRate" aria-label="재생 속도"><option value="0.5">0.5배</option><option value="0.6">0.6배</option><option value="0.7">0.7배</option><option value="0.75">0.75배</option><option value="0.8">0.8배</option><option value="0.9">0.9배</option><option value="1" selected>1배</option><option value="1.1">1.1배</option><option value="1.25">1.25배</option></select>
+      </div>
+      <div class="row-btns">
+        <button class="vbtn" id="aSetA">A 지점</button>
+        <button class="vbtn" id="aSetB">B 지점</button>
+        <button class="vbtn" id="aLoop">반복 끔</button>
+      </div>
+      <p id="aLoopInfo" class="ainfo"></p>
+      <div id="aMarks" class="amarks"></div>
+      <div class="row-btns">
+        <label class="vbtn file">음원 바꾸기<input id="aFile2" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac"></label>
+        <button class="vbtn" id="aDel">음원 삭제</button>
+      </div>
+    </div>
+  </div>
+  <button id="aMini" class="amini" hidden aria-label="음원 일시정지">❚❚</button>
   <div id="metro" class="metro" hidden>
     <div class="mtop"><b id="mBpm">120</b><span>BPM</span></div>
     <input id="mRange" type="range" min="40" max="240" value="120" aria-label="템포">
@@ -212,6 +251,29 @@
       <button type="button" class="btn ghost danger" id="mkDel">삭제</button>
       <span class="grow"></span>
       <button type="button" class="btn" id="mkCancel">취소</button>
+      <button type="submit" class="btn primary">저장</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="evDlg">
+  <form method="dialog" id="evForm">
+    <h2 id="evDlgTitle">새 일정</h2>
+    <label>제목<input name="title" required></label>
+    <div class="two">
+      <label>날짜<input name="date" type="date" required></label>
+      <label>장소<input name="place" placeholder="예: 홍대 ○○합주실 B룸"></label>
+    </div>
+    <div class="two">
+      <label>시작<input name="start" type="time" required></label>
+      <label>끝<input name="end" type="time"></label>
+    </div>
+    <label>연습할 셋리스트<select name="setId" id="evSet"></select></label>
+    <label>메모<textarea name="memo" rows="2" placeholder="예: 신곡 2곡 집중, 회비 1만원"></textarea></label>
+    <div class="row-btns">
+      <button type="button" class="btn ghost danger" id="evDel">삭제</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" id="evCancel">취소</button>
       <button type="submit" class="btn primary">저장</button>
     </div>
   </form>

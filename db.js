@@ -1,8 +1,8 @@
 /* 기기 안 저장소 (IndexedDB). 쓸 수 없는 브라우저에서는 메모리에 임시 저장한다. */
 const DB = (() => {
   'use strict';
-  const STORES = ['songs', 'files', 'sets', 'ink', 'kv'];
-  const KEYPATH = { songs: 'id', sets: 'id' };
+  const STORES = ['songs', 'files', 'sets', 'ink', 'kv', 'audio', 'events', 'rsvps'];
+  const KEYPATH = { songs: 'id', sets: 'id', events: 'id' };
   let dbp = null;
   let mem = null;
 
@@ -10,14 +10,14 @@ const DB = (() => {
     if (dbp) return dbp;
     dbp = new Promise((res, rej) => {
       let r;
-      try { r = indexedDB.open('band-score', 1); } catch (e) { return rej(e); }
+      try { r = indexedDB.open('band-score', 2); } catch (e) { return rej(e); }
       r.onupgradeneeded = () => {
         const d = r.result;
         for (const s of STORES) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, KEYPATH[s] ? { keyPath: KEYPATH[s] } : undefined);
       };
-      r.onsuccess = () => res(r.result);
+      r.onsuccess = () => { const d = r.result; d.onversionchange = () => d.close(); res(d); };
       r.onerror = () => rej(r.error);
-      r.onblocked = () => rej(new Error('blocked'));
+      r.onblocked = () => console.warn('예전 버전 탭이 열려 있어 저장소 업그레이드를 기다리는 중');
     }).catch(err => {
       console.warn('IndexedDB 사용 불가, 메모리 저장으로 동작', err);
       mem = Object.fromEntries(STORES.map(s => [s, new Map()]));
@@ -50,6 +50,7 @@ const DB = (() => {
       return k === undefined ? st.put(v) : st.put(v, k);
     }),
     del: (s, k) => run(s, 'readwrite', st => { if (!st) { mem[s].delete(k); return; } return st.delete(k); }),
+    clear: (s) => run(s, 'readwrite', st => { if (!st) { mem[s].clear(); return; } return st.clear(); }),
     isMemory: () => !!mem,
   };
 })();

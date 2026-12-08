@@ -33,13 +33,15 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const S = { songs: [], sets: [], cfg: {}, openSetId: null };
+const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
 
 async function loadAll() {
   S.songs = await DB.all('songs');
   S.sets = await DB.all('sets');
+  S.events = await DB.all('events');
+  S.rsvps = await DB.all('rsvps');
   S.cfg = (await DB.get('kv', 'cfg')) || {};
   V.mode = (await DB.get('kv', 'mode')) || (Math.min(screen.width, screen.height) < 600 ? 'width' : 'page');
 }
@@ -49,6 +51,7 @@ function showTab(name) {
   for (const b of $$('.tabs button')) b.classList.toggle('on', b.dataset.tab === name);
   for (const v of $$('.view')) v.hidden = v.id !== 'tab-' + name;
   if (name === 'sets') renderSets();
+  if (name === 'events') renderEvents();
 }
 for (const b of $$('[data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
 
@@ -146,7 +149,7 @@ $('#songDel').addEventListener('click', async () => {
 async function removeLocalSong(id) {
   S.songs = S.songs.filter(s => s.id !== id);
   dropDoc(id);
-  await Promise.all([DB.del('songs', id), DB.del('files', id), DB.del('ink', id + '|band'), DB.del('ink', id + '|me')]);
+  await Promise.all([DB.del('songs', id), DB.del('files', id), DB.del('audio', id), DB.del('ink', id + '|band'), DB.del('ink', id + '|me')]);
 }
 
 /* ---------- 셋리스트 ---------- */
@@ -286,6 +289,7 @@ async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = 
   if (tok !== V.token) return;
   if (V.inking) setInking(false);
   stopPlacing();
+  if (A.songId && A.songId !== id) audioReset();
   V.song = song; V.doc = doc; V.set = set; V.idx = idx; V.undo = [];
   V.page = Math.min(Math.max(1, page), doc.numPages);
   V.ink = { band: (await DB.get('ink', id + '|band')) || {}, me: (await DB.get('ink', id + '|me')) || {} };
@@ -298,6 +302,8 @@ async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = 
   }
   mSetBpm(+song.bpm || M.bpm);
   await render();
+  renderAudio();
+  if (!$('#audioPanel').hidden && song.audio) audioLoad(song);
   showChrome(true);
   if (!remote) navOut();
   if (set && set.songIds[idx + 1]) loadDoc(set.songIds[idx + 1]).catch(() => {});
@@ -315,7 +321,8 @@ function closeViewer() {
   if (V.inking) setInking(false);
   mStop();
   stopPlacing();
-  $('#metro').hidden = $('#marksPanel').hidden = true;
+  audioReset();
+  $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true;
   $('#viewer').hidden = true;
   document.body.style.overflow = '';
   stage.innerHTML = '';
@@ -409,6 +416,7 @@ function updateChrome() {
   $('#vInk').classList.toggle('on', V.inking);
   $('#vMetro').classList.toggle('on', !$('#metro').hidden);
   $('#vMarks').classList.toggle('on', !$('#marksPanel').hidden || V.placing);
+  $('#vAudio').classList.toggle('on', !$('#audioPanel').hidden);
   $('#viewer').style.setProperty('--vtop-h', $('.vtop').offsetHeight + 'px');
   curChip();
 }
@@ -494,7 +502,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape') {
     if (V.placing) stopPlacing();
     else if (V.inking) setInking(false);
-    else if (!$('#metro').hidden || !$('#marksPanel').hidden) { $('#metro').hidden = $('#marksPanel').hidden = true; updateChrome(); }
+    else if (!$('#metro').hidden || !$('#marksPanel').hidden || !$('#audioPanel').hidden) { $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; updateChrome(); renderAudio(); }
     else $('#vBack').click();
   }
 });
@@ -504,7 +512,7 @@ let chromeT;
 function showChrome(autoHide) {
   $('#viewer').classList.remove('hide-chrome');
   clearTimeout(chromeT);
-  if (autoHide) chromeT = setTimeout(() => { if (!V.inking && !V.placing && $('#metro').hidden && $('#marksPanel').hidden) $('#viewer').classList.add('hide-chrome'); }, 3500);
+  if (autoHide) chromeT = setTimeout(() => { if (!V.inking && !V.placing && $('#metro').hidden && $('#marksPanel').hidden && $('#audioPanel').hidden) $('#viewer').classList.add('hide-chrome'); }, 3500);
 }
 function toggleChrome() {
   const hidden = $('#viewer').classList.toggle('hide-chrome');
@@ -544,7 +552,8 @@ function setInking(on) {
   V.inking = on;
   stage.classList.toggle('inking', on);
   $('#inkBar').hidden = !on;
-  if (on) { stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = true; showChrome(false); } else showChrome(true);
+  if (on) { stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; showChrome(false); } else showChrome(true);
+  if (typeof renderAudio === 'function') renderAudio();
   updateChrome();
 }
 $('#vInk').addEventListener('click', () => setInking(!V.inking));
@@ -719,6 +728,7 @@ async function jumpToMark(id, remote = false) {
   if (t) { t.classList.remove('hit'); void t.offsetWidth; t.classList.add('hit'); }
   for (const c of $$('#vChips .chip')) c.classList.toggle('cur', c.dataset.mk === id);
   if (!remote) { V.navMark = id; navOut(); }
+  if (!remote && m.t != null && audioReady() && !AU.paused) AU.currentTime = m.t;
 }
 
 function startPlacing() {
@@ -771,7 +781,7 @@ async function saveMark(label) {
 $('#vMarks').addEventListener('click', () => {
   if (V.placing) return stopPlacing();
   const p = $('#marksPanel'); p.hidden = !p.hidden;
-  if (!p.hidden) { if (V.inking) setInking(false); $('#metro').hidden = true; }
+  if (!p.hidden) { if (V.inking) setInking(false); $('#metro').hidden = $('#audioPanel').hidden = true; renderAudio(); }
   showChrome(p.hidden); updateChrome();
 });
 $('#mkAdd').addEventListener('click', startPlacing);
@@ -791,6 +801,377 @@ $('#mkDel').addEventListener('click', async () => {
   renderMarks();
   await saveSong(s);
 });
+
+/* ---------- 연습 음원 ---------- */
+const AU = new Audio();
+AU.preload = 'auto';
+try { AU.preservesPitch = true; AU.webkitPreservesPitch = true; } catch (_) {}
+const A = { songId: null, url: null, a: null, b: null, loop: false, loopMark: null, raf: 0, loading: false };
+let seeking = false;
+const fmt = t => { if (!isFinite(t) || t < 0) t = 0; return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; };
+const fmt1 = t => `${fmt(t)}.${Math.floor((t % 1) * 10)}`;
+const audioReady = () => !!(V.song && A.url && A.songId === V.song.id);
+
+function audioReset() {
+  AU.pause();
+  if (A.url) { URL.revokeObjectURL(A.url); A.url = null; }
+  AU.removeAttribute('src');
+  try { AU.load(); } catch (_) {}
+  Object.assign(A, { songId: null, a: null, b: null, loop: false, loopMark: null });
+  $('#aCur').textContent = '0:00'; $('#aSeek').value = 0;
+  $('#aMini').hidden = true;
+}
+async function audioLoad(song) {
+  if (!song || !song.audio) return false;
+  if (audioReady()) return true;
+  if (A.loading) return false;
+  A.loading = true;
+  try {
+    let rec = await DB.get('audio', song.id);
+    if ((!rec || rec.v !== song.audio.v) && Sync.isOn() && !song.audio.local) {
+      toast('연습 음원을 받는 중…', 60000);
+      rec = { v: song.audio.v, blob: await Sync.downloadAudio(song.id) };
+      await DB.put('audio', rec, song.id);
+      toast('연습 음원을 받았습니다');
+    }
+    if (!rec) { toast('이 기기에 음원 파일이 없습니다. 밴드에 연결한 뒤 다시 열어보세요', 4000); return false; }
+    if (!V.song || V.song.id !== song.id) return false;
+    audioReset();
+    A.songId = song.id;
+    A.url = URL.createObjectURL(rec.blob);
+    AU.src = A.url;
+    AU.defaultPlaybackRate = AU.playbackRate = +$('#aRate').value;
+    return true;
+  } catch (e) {
+    toast('음원을 불러오지 못했습니다: ' + e.message, 4000);
+    return false;
+  } finally { A.loading = false; renderAudio(); }
+}
+
+function renderAudio() {
+  const s = V.song;
+  const panelOpen = !$('#audioPanel').hidden;
+  $('#vAudio').classList.toggle('on', panelOpen);
+  $('#aMini').hidden = AU.paused || panelOpen || !V.open;
+  if (!s) return;
+  const has = !!s.audio;
+  $('#aEmpty').hidden = has; $('#aMain').hidden = !has;
+  $('#aName').textContent = has ? s.audio.name + (s.audio.local ? ' · 이 기기에만 있음' : '') : '';
+  $('#aDur').textContent = fmt(audioReady() ? AU.duration : 0);
+  $('#aPlay').textContent = AU.paused ? '재생' : '일시정지';
+  $('#aLoop').textContent = A.loop ? '반복 켬' : '반복 끔';
+  $('#aLoop').classList.toggle('on', A.loop);
+  $('#aSetA').textContent = A.a != null ? `A ${fmt1(A.a)}` : 'A 지점';
+  $('#aSetB').textContent = A.b != null ? `B ${fmt1(A.b)}` : 'B 지점';
+  const lm = A.loopMark && marksOf(s).find(m => m.id === A.loopMark);
+  $('#aLoopInfo').textContent = lm ? `'${lm.label}' 구간 반복 중 (${fmt1(A.a)} ~ ${A.b != null ? fmt1(A.b) : '끝'})`
+    : A.loop ? `${fmt1(A.a || 0)} ~ ${A.b != null ? fmt1(A.b) : '끝'} 반복 중`
+    : 'A·B 지점을 찍으면 그 사이만 되풀이합니다.';
+  const ms = sortedMarks();
+  $('#aMarks').innerHTML = ms.length
+    ? '<p class="ainfo">구간 연결: 노래가 그 구간에 왔을 때 [지금]을 누르세요.</p>' + ms.map(m => `
+      <div class="amark" data-mk="${esc(m.id)}">
+        <span>${esc(m.label)}<i>${m.t != null ? fmt1(m.t) : '시간 없음'}</i></span>
+        <button class="vbtn" data-a="set" aria-label="${esc(m.label)}에 지금 위치 연결">지금</button>
+        <button class="vbtn" data-a="go" ${m.t == null ? 'disabled' : ''} aria-label="${esc(m.label)}부터 재생">▶</button>
+        <button class="vbtn${A.loopMark === m.id ? ' on' : ''}" data-a="loop" ${m.t == null ? 'disabled' : ''} aria-label="${esc(m.label)} 반복">↻</button>
+      </div>`).join('')
+    : '<p class="ainfo">악보에 구간(Verse, Chorus…)을 표시해 두면 구간마다 음원 시간을 연결해 "코러스만 반복"을 할 수 있습니다.</p>';
+}
+function audioTick() {
+  if (A.loop && A.b != null && AU.currentTime >= A.b) AU.currentTime = A.a || 0;
+  if (!seeking) {
+    $('#aCur').textContent = fmt(AU.currentTime);
+    if (AU.duration) $('#aSeek').value = Math.round(AU.currentTime / AU.duration * 1000);
+  }
+  A.raf = AU.paused ? 0 : requestAnimationFrame(audioTick);
+}
+AU.addEventListener('play', () => { if (!A.raf) A.raf = requestAnimationFrame(audioTick); renderAudio(); });
+AU.addEventListener('pause', renderAudio);
+AU.addEventListener('loadedmetadata', () => { AU.playbackRate = +$('#aRate').value; renderAudio(); audioTick(); });
+AU.addEventListener('timeupdate', () => { if (!A.raf) audioTick(); });
+AU.addEventListener('ended', () => { if (A.loop) { AU.currentTime = A.a || 0; AU.play().catch(() => {}); } else renderAudio(); });
+AU.addEventListener('error', () => { if (A.url) toast('이 음원 형식은 이 기기에서 재생할 수 없습니다. MP3로 바꿔보세요', 4000); });
+
+function audioPlay() {
+  if (A.loop && A.b != null && (AU.currentTime >= A.b || AU.currentTime < (A.a || 0))) AU.currentTime = A.a || 0;
+  const p = AU.play();
+  if (p) p.catch(e => toast(e.name === 'NotAllowedError' ? '재생 버튼을 한 번 더 눌러주세요' : '재생할 수 없습니다: ' + e.message));
+}
+async function audioToggle() {
+  if (audioReady()) return AU.paused ? audioPlay() : AU.pause(); // 탭 직후 바로 재생해야 iPhone에서도 소리가 난다
+  if (await audioLoad(V.song)) audioPlay();
+}
+async function addAudio(file) {
+  const s = V.song;
+  if (!s || !file) return;
+  if (!/^audio\//.test(file.type) && !/\.(mp3|m4a|wav|aac|ogg)$/i.test(file.name)) return toast('음원 파일만 추가할 수 있습니다');
+  const blob = file.type ? file : new Blob([file], { type: 'audio/mpeg' });
+  const v = Date.now();
+  await DB.put('audio', { v, blob }, s.id);
+  audioReset();
+  s.audio = { name: file.name, size: file.size, type: blob.type, v };
+  if (Sync.isOn()) {
+    if (file.size > 50 * 1024 * 1024) { s.audio.local = true; toast('50MB가 넘어 이 기기에서만 씁니다. 공유하려면 더 작은 MP3로 바꾸세요', 5000); }
+    else {
+      try { toast('음원을 밴드에 올리는 중…', 60000); await Sync.uploadAudio(s.id, blob); toast('음원을 밴드와 공유했습니다'); }
+      catch (e) { s.audio.local = true; toast('음원 공유 실패(이 기기에서만 사용): ' + e.message, 5000); }
+    }
+  } else s.audio.local = true;
+  await saveSong(s);
+  await audioLoad(s);
+}
+for (const id of ['#aFile', '#aFile2']) $(id).addEventListener('change', e => { addAudio(e.target.files[0]); e.target.value = ''; });
+$('#vAudio').addEventListener('click', async () => {
+  const p = $('#audioPanel'); p.hidden = !p.hidden;
+  if (!p.hidden) { if (V.inking) setInking(false); stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = true; }
+  showChrome(p.hidden); updateChrome(); renderAudio();
+  if (!p.hidden && V.song && V.song.audio) audioLoad(V.song);
+});
+$('#aPlay').addEventListener('click', audioToggle);
+$('#aMini').addEventListener('click', () => AU.pause());
+$('#aBack').addEventListener('click', () => { if (audioReady()) AU.currentTime = Math.max(0, AU.currentTime - 5); });
+$('#aFwd').addEventListener('click', () => { if (audioReady()) AU.currentTime = Math.min(AU.duration || 0, AU.currentTime + 5); });
+$('#aRate').addEventListener('change', e => { AU.defaultPlaybackRate = AU.playbackRate = +e.target.value; });
+$('#aSeek').addEventListener('input', e => { seeking = true; if (AU.duration) $('#aCur').textContent = fmt(e.target.value / 1000 * AU.duration); });
+$('#aSeek').addEventListener('change', e => { if (audioReady() && AU.duration) AU.currentTime = e.target.value / 1000 * AU.duration; seeking = false; });
+$('#aSetA').addEventListener('click', () => {
+  if (!audioReady()) return toast('먼저 재생을 눌러 음원을 불러오세요');
+  A.a = AU.currentTime; A.loopMark = null;
+  if (A.b != null && A.b <= A.a) A.b = null;
+  renderAudio();
+});
+$('#aSetB').addEventListener('click', () => {
+  if (!audioReady()) return toast('먼저 재생을 눌러 음원을 불러오세요');
+  const t = AU.currentTime;
+  if (t <= (A.a || 0)) return toast('B 지점은 A 지점보다 뒤여야 합니다');
+  if (A.a == null) A.a = 0;
+  A.b = t; A.loop = true; A.loopMark = null;
+  AU.currentTime = A.a;
+  renderAudio();
+});
+$('#aLoop').addEventListener('click', () => {
+  A.loop = !A.loop;
+  if (A.loop && A.a == null) A.a = 0;
+  if (!A.loop) A.loopMark = null;
+  renderAudio();
+});
+$('#aMarks').addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]'); if (!b || !V.song) return;
+  const m = marksOf(V.song).find(x => x.id === b.closest('[data-mk]').dataset.mk); if (!m) return;
+  if (b.dataset.a === 'set') {
+    if (!audioReady()) return toast('먼저 재생을 눌러 음원을 들으면서 연결하세요');
+    const t = Math.round(AU.currentTime * 10) / 10;
+    V.song.marks = marksOf(V.song).map(x => (x.id === m.id ? { ...x, t } : x));
+    renderAudio(); toast(`'${m.label}'을(를) ${fmt1(t)}에 연결했습니다`);
+    await saveSong(V.song);
+    return;
+  }
+  if (!audioReady() && !(await audioLoad(V.song))) return;
+  if (b.dataset.a === 'go') { A.loop = false; A.loopMark = null; AU.currentTime = m.t; audioPlay(); }
+  if (b.dataset.a === 'loop') {
+    if (A.loopMark === m.id) { A.loop = false; A.loopMark = null; renderAudio(); return; }
+    const later = marksOf(V.song).filter(x => x.t != null && x.t > m.t).map(x => x.t);
+    A.a = m.t; A.b = later.length ? Math.min(...later) : null; A.loop = true; A.loopMark = m.id;
+    AU.currentTime = A.a; audioPlay();
+  }
+  renderAudio();
+});
+$('#aDel').addEventListener('click', async () => {
+  const s = V.song; if (!s || !s.audio) return;
+  if (!(await ask(`'${s.audio.name}' 음원을 삭제할까요?${!s.audio.local && Sync.isOn() ? ' 밴드 멤버 모두에게서 지워집니다.' : ''}`, '삭제'))) return;
+  if (!s.audio.local && Sync.isOn()) { try { await Sync.removeAudio(s.id); } catch (e) { toast(e.message); } }
+  audioReset();
+  await DB.del('audio', s.id);
+  s.audio = null;
+  for (const m of marksOf(s)) delete m.t;
+  await saveSong(s);
+  renderAudio();
+});
+
+/* ---------- 합주 일정 ---------- */
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function evStart(e) {
+  const [d, t = '00:00'] = String(e.start).split('T');
+  const [y, mo, dd] = d.split('-').map(Number), [h, mi] = t.split(':').map(Number);
+  return new Date(y, mo - 1, dd, h || 0, mi || 0);
+}
+function evEnd(e) {
+  const s = evStart(e);
+  if (!e.end) return new Date(s.getTime() + 3 * 3600e3);
+  const [h, mi] = e.end.split(':').map(Number);
+  const d = new Date(s); d.setHours(h || 0, mi || 0, 0, 0);
+  if (d <= s) d.setDate(d.getDate() + 1);
+  return d;
+}
+const rsvpsOf = id => S.rsvps.filter(r => r.eventId === id);
+const myName = () => (S.cfg.name || '').trim();
+
+function evCard(e, past) {
+  const s = evStart(e), now = new Date();
+  const days = Math.round((new Date(s.getFullYear(), s.getMonth(), s.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  const dday = past ? '' : days <= 0 ? '<span class="dday today">오늘</span>' : `<span class="dday">D-${days}</span>`;
+  const set = e.setId && setById(e.setId);
+  const rs = rsvpsOf(e.id);
+  const mine = rs.find(r => r.name === myName());
+  const names = st => rs.filter(r => r.status === st).map(r => r.name);
+  const line = (label, arr) => (arr.length ? `<span><b>${label} ${arr.length}</b> · ${esc(arr.join(', '))}</span>` : '');
+  return `<li class="ev${past ? ' past' : ''}" data-id="${esc(e.id)}">
+    <div class="evdate${s.getDay() === 0 ? ' sun' : ''}"><span>${s.getMonth() + 1}월</span><b>${s.getDate()}</b><i>${DOW[s.getDay()]}요일</i></div>
+    <div>
+      <div class="evtitle">${esc(e.title)} ${dday}</div>
+      <div class="evmeta">${pad(s.getHours())}:${pad(s.getMinutes())}${e.end ? '–' + esc(e.end) : ''}${e.place ? ' · ' + esc(e.place) : ''}</div>
+      ${e.memo ? `<div class="evmemo">${esc(e.memo)}</div>` : ''}
+      ${set ? `<div class="evset">셋리스트: <b>${esc(set.name)}</b> <span class="mute">${set.songIds.length}곡</span><button class="btn" data-act="set">▶ 열기</button></div>` : ''}
+      ${past ? '' : `<div class="rsvp" role="group" aria-label="내 참석 여부">${[['yes', '참석'], ['maybe', '미정'], ['no', '불참']].map(([k, l]) => `<button data-st="${k}" class="${mine && mine.status === k ? 'on' : ''}" aria-pressed="${!!(mine && mine.status === k)}">${l}</button>`).join('')}</div>`}
+      <div class="who">${line('참석', names('yes'))}${line('미정', names('maybe'))}${line('불참', names('no'))}${rs.length ? '' : '<span>아직 아무도 답하지 않았습니다</span>'}</div>
+      <div class="evact"><button class="btn" data-act="ics">캘린더에 추가</button><button class="btn" data-act="edit">편집</button></div>
+    </div>
+  </li>`;
+}
+function renderEvents() {
+  const now = new Date();
+  const sorted = [...S.events].sort((a, b) => evStart(a) - evStart(b));
+  const up = sorted.filter(e => evEnd(e) >= now), past = sorted.filter(e => evEnd(e) < now).reverse();
+  $('#evList').innerHTML = up.map(e => evCard(e, false)).join('');
+  $('#evEmpty').hidden = up.length > 0;
+  $('#evPast').hidden = !past.length;
+  $('#evPast summary').textContent = `지난 일정 ${past.length}개`;
+  $('#evPast ul').innerHTML = past.slice(0, 30).map(e => evCard(e, true)).join('');
+  $('#evErr').hidden = !S.evErr;
+  $('#evErr').textContent = S.evErr || '';
+  const n = up[0], nb = $('#nextEv');
+  nb.hidden = !n;
+  if (n) {
+    const s = evStart(n), yes = rsvpsOf(n.id).filter(r => r.status === 'yes').length;
+    nb.innerHTML = `<b>다음 ${esc(n.title)}</b><span>${s.getMonth() + 1}월 ${s.getDate()}일(${DOW[s.getDay()]}) ${pad(s.getHours())}:${pad(s.getMinutes())}${n.place ? ' · ' + esc(n.place) : ''}${yes ? ` · 참석 ${yes}명` : ''}</span>`;
+  }
+}
+async function saveEvent(e) {
+  e.updated = Date.now();
+  await DB.put('events', e);
+  if (Sync.isOn()) {
+    try { await Sync.pushEvent(e); e.synced = true; await DB.put('events', e); }
+    catch (err) { toast('일정 공유 실패: ' + err.message, 4000); }
+  }
+}
+let evEditing = null;
+function editEvent(id) {
+  const e = id ? S.events.find(x => x.id === id) : null;
+  evEditing = e ? e.id : null;
+  const f = $('#evForm').elements;
+  $('#evDlgTitle').textContent = e ? '일정 고치기' : '새 일정';
+  $('#evSet').innerHTML = '<option value="">선택 안 함</option>' + [...S.sets].sort((a, b) => (b.updated || 0) - (a.updated || 0)).map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+  if (e) {
+    const [d, t] = e.start.split('T');
+    f.title.value = e.title; f.date.value = d; f.start.value = t; f.end.value = e.end || '';
+    f.place.value = e.place || ''; f.setId.value = e.setId || ''; f.memo.value = e.memo || '';
+  } else {
+    const last = [...S.events].sort((a, b) => evStart(b) - evStart(a))[0];
+    f.title.value = '합주'; f.date.value = ymd(new Date());
+    f.start.value = last ? last.start.split('T')[1] : '19:00'; f.end.value = last ? last.end || '' : '22:00';
+    f.place.value = last ? last.place || '' : ''; f.setId.value = ''; f.memo.value = '';
+  }
+  $('#evDel').hidden = !e;
+  $('#evDlg').showModal();
+}
+$('#newEvent').addEventListener('click', () => editEvent(null));
+$('#evCancel').addEventListener('click', () => $('#evDlg').close());
+$('#evForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = ev.target.elements;
+  const old = evEditing && S.events.find(x => x.id === evEditing);
+  const e = old || { id: uid(), synced: false };
+  Object.assign(e, { title: f.title.value.trim() || '합주', start: `${f.date.value}T${f.start.value}`, end: f.end.value, place: f.place.value.trim(), setId: f.setId.value, memo: f.memo.value.trim() });
+  if (!old) S.events.push(e);
+  $('#evDlg').close();
+  renderEvents();
+  await saveEvent(e);
+  toast(old ? '일정을 고쳤습니다' : '일정을 추가했습니다');
+});
+$('#evDel').addEventListener('click', async () => {
+  const e = S.events.find(x => x.id === evEditing); if (!e) return;
+  $('#evDlg').close();
+  if (!(await ask(`${evStart(e).getMonth() + 1}월 ${evStart(e).getDate()}일 '${e.title}' 일정을 삭제할까요?`, '삭제'))) return;
+  if (e.synced && Sync.isOn()) { try { await Sync.deleteEvent(e.id); } catch (err) { toast(err.message); } }
+  S.events = S.events.filter(x => x !== e);
+  for (const r of rsvpsOf(e.id)) await DB.del('rsvps', r.eventId + '|' + r.name);
+  S.rsvps = S.rsvps.filter(r => r.eventId !== e.id);
+  await DB.del('events', e.id);
+  renderEvents();
+});
+async function setRsvp(e, status) {
+  const name = myName();
+  if (!name) { toast('밴드 연결 탭에서 내 이름(파트)을 먼저 입력하세요', 3500); showTab('settings'); $('#cfgForm [name=name]').focus(); return; }
+  const key = e.id + '|' + name;
+  const r = { eventId: e.id, name, status, updated: Date.now(), pending: true };
+  S.rsvps = S.rsvps.filter(x => !(x.eventId === e.id && x.name === name)).concat(r);
+  await DB.put('rsvps', r, key);
+  renderEvents();
+  if (Sync.isOn() && e.synced) {
+    try { await Sync.setRsvp(e.id, name, status); r.pending = false; await DB.put('rsvps', r, key); }
+    catch (err) { toast('참석 여부 공유 실패: ' + err.message, 4000); }
+  }
+}
+function downloadIcs(e) {
+  const s = evStart(e), en = evEnd(e);
+  const f = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  const x = v => String(v || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const set = e.setId && setById(e.setId);
+  const desc = [e.memo, set && `셋리스트 ${set.name}: ${set.songIds.map(id => songById(id)?.title).filter(Boolean).join(', ')}`].filter(Boolean).join('\n');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//band-score//KO', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+    `UID:${e.id}@band-score`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
+    `DTSTART:${f(s)}`, `DTEND:${f(en)}`, `SUMMARY:${x(e.title)}`, e.place && `LOCATION:${x(e.place)}`, desc && `DESCRIPTION:${x(desc)}`,
+    'BEGIN:VALARM', 'TRIGGER:-PT2H', 'ACTION:DISPLAY', `DESCRIPTION:${x(e.title)}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+  const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `band-rehearsal-${ymd(s)}.ics`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast('캘린더 파일을 받았습니다. 파일을 열면 캘린더에 추가됩니다 (2시간 전 알림 포함)', 4000);
+}
+$('#tab-events').addEventListener('click', e => {
+  const li = e.target.closest('.ev'); if (!li) return;
+  const ev = S.events.find(x => x.id === li.dataset.id); if (!ev) return;
+  const st = e.target.closest('[data-st]');
+  if (st) return setRsvp(ev, st.dataset.st);
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  if (b.dataset.act === 'edit') editEvent(ev.id);
+  else if (b.dataset.act === 'set') playSet(ev.setId, 0);
+  else if (b.dataset.act === 'ics') downloadIcs(ev);
+});
+async function pullEvents() {
+  try {
+    for (const r of S.rsvps.filter(r => r.pending)) {
+      const e = S.events.find(x => x.id === r.eventId);
+      if (!e || !e.synced) continue;
+      try { await Sync.setRsvp(r.eventId, r.name, r.status); r.pending = false; } catch (_) {}
+    }
+    const { events, rsvps } = await Sync.pullEvents();
+    const ids = new Set(events.map(r => r.id));
+    for (const e of S.events.filter(e => e.synced && !ids.has(e.id))) { S.events = S.events.filter(x => x !== e); await DB.del('events', e.id); }
+    for (const r of events) {
+      const ru = Date.parse(r.updated_at) || 0;
+      const loc = S.events.find(x => x.id === r.id);
+      if (!loc || ru > (loc.updated || 0)) {
+        const meta = { id: r.id, title: r.title, start: r.starts, end: r.ends || '', place: r.place || '', setId: r.set_id || '', memo: r.memo || '', updated: ru, synced: true };
+        if (loc) Object.assign(loc, meta); else S.events.push(meta);
+        await DB.put('events', loc || meta);
+      }
+    }
+    const pend = S.rsvps.filter(r => r.pending);
+    const fresh = rsvps.map(r => ({ eventId: r.event_id, name: r.name, status: r.status, updated: Date.parse(r.updated_at) || 0 }))
+      .filter(f => !pend.some(p => p.eventId === f.eventId && p.name === f.name));
+    S.rsvps = fresh.concat(pend);
+    await DB.clear('rsvps');
+    for (const r of S.rsvps) await DB.put('rsvps', r, r.eventId + '|' + r.name);
+    S.evErr = '';
+  } catch (e) {
+    S.evErr = '일정을 받지 못했습니다: ' + e.message;
+  }
+}
 
 /* ---------- 메트로놈 ---------- */
 const M = { gen: 0, ctx: null, on: false, bpm: 120, beats: 4, beat: 0, next: 0, timer: 0, countIn: false, taps: [] };
@@ -836,7 +1217,7 @@ function mStop() {
 }
 $('#vMetro').addEventListener('click', () => {
   const m = $('#metro'); m.hidden = !m.hidden;
-  if (!m.hidden) { if (V.inking) setInking(false); $('#marksPanel').hidden = true; }
+  if (!m.hidden) { if (V.inking) setInking(false); $('#marksPanel').hidden = $('#audioPanel').hidden = true; renderAudio(); }
   showChrome(m.hidden); updateChrome();
 });
 $('#mStart').addEventListener('click', () => (M.timer ? mStop() : mStart(false)));
@@ -886,6 +1267,11 @@ Sync.hooks.onStatus = renderSync;
 
 function fillCfg() { const f = $('#cfgForm'); for (const k of ['name', 'band', 'url', 'key']) f.elements[k].value = S.cfg[k] || ''; }
 async function connect() {
+  if (CDN) { // Claude 미리보기 페이지: 외부 연결이 막혀 있다
+    const m = $('#cfgMsg'); m.className = 'msg err';
+    m.textContent = '여기는 Claude 미리보기 페이지라 연결할 수 없습니다. GitHub Pages 주소(https://아이디.github.io/band-score/)에서 앱을 열고 연결하세요.';
+    return;
+  }
   try {
     const url = Sync.normUrl(S.cfg.url), key = Sync.normKey(S.cfg.key);
     if (url !== S.cfg.url || key !== S.cfg.key) {
@@ -907,16 +1293,24 @@ $('#cfgForm').addEventListener('submit', async e => {
 });
 $('#cfgDisconnect').addEventListener('click', async () => { await Sync.disconnect(); S.cfg.auto = false; await DB.put('kv', S.cfg, 'cfg'); });
 $('#pullAll').addEventListener('click', () => pullLibrary(false));
+$('#cfgForm [name=name]').addEventListener('change', e => { S.cfg.name = e.target.value.trim(); DB.put('kv', S.cfg, 'cfg'); renderEvents(); });
 $('#pushAll').addEventListener('click', async () => {
-  const songs = S.songs.filter(s => !s.synced), sets = S.sets.filter(s => !s.synced);
-  if (!songs.length && !sets.length) return toast('이미 모두 공유되어 있습니다');
+  const songs = S.songs.filter(s => !s.synced), sets = S.sets.filter(s => !s.synced), evs = S.events.filter(e => !e.synced);
+  const auds = S.songs.filter(s => s.audio && s.audio.local);
+  if (!songs.length && !sets.length && !evs.length && !auds.length) return toast('이미 모두 공유되어 있습니다');
   for (const [i, s] of songs.entries()) {
     toast(`올리는 중 ${i + 1}/${songs.length}: ${s.title}`, 60000);
     try { await Sync.pushSong(s, await DB.get('files', s.id)); s.synced = true; await DB.put('songs', s); }
     catch (e) { toast(`${s.title} 올리기 실패: ${e.message}`, 4000); return; }
   }
   for (const s of sets) { try { await Sync.pushSet(s); s.synced = true; await DB.put('sets', s); } catch (_) {} }
-  toast(`${songs.length}곡, 셋리스트 ${sets.length}개를 올렸습니다`);
+  for (const e of evs) { try { await Sync.pushEvent(e); e.synced = true; await DB.put('events', e); } catch (_) {} }
+  for (const s of auds) {
+    const rec = await DB.get('audio', s.id);
+    if (!rec || rec.blob.size > 50 * 1024 * 1024) continue;
+    try { await Sync.uploadAudio(s.id, rec.blob); delete s.audio.local; await saveSong(s); } catch (_) {}
+  }
+  toast(`곡 ${songs.length}개, 셋리스트 ${sets.length}개, 일정 ${evs.length}개, 음원 ${auds.filter(s => !s.audio.local).length}개를 올렸습니다`);
   renderSongs(); renderSets();
 });
 
@@ -933,7 +1327,7 @@ async function pullLibrary(quiet) {
       const ru = Date.parse(r.updated_at) || 0;
       const loc = songById(r.id);
       if (!loc || ru > (loc.updated || 0)) {
-        const meta = { id: r.id, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], updated: ru, synced: true };
+        const meta = { id: r.id, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.songs.push(meta);
         await DB.put('songs', loc || meta);
       } else if (!loc.synced) { loc.synced = true; await DB.put('songs', loc); }
@@ -954,13 +1348,14 @@ async function pullLibrary(quiet) {
         await DB.put('sets', loc || meta);
       }
     }
+    await pullEvents();
     if (need.length || !quiet) toast(need.length ? `악보 ${need.length}곡을 받았습니다` : '밴드 악보가 최신 상태입니다');
   } catch (e) {
     toast('받기 실패: ' + e.message, 4000);
   } finally {
     pulling = false;
-    renderSongs(); renderSets();
-    if (V.open && V.song) renderMarks();
+    renderSongs(); renderSets(); renderEvents();
+    if (V.open && V.song) { renderMarks(); renderAudio(); }
   }
 }
 
@@ -1014,7 +1409,7 @@ addEventListener('drop', e => {
 (async () => {
   if (location.hash === '#play') history.replaceState(null, '', location.pathname + location.search);
   await loadAll();
-  renderSongs(); renderSets(); fillCfg(); renderSync();
+  renderSongs(); renderSets(); renderEvents(); fillCfg(); renderSync();
   if (DB.isMemory()) toast('이 브라우저는 저장을 허용하지 않아, 닫으면 악보가 사라집니다', 5000);
   if (S.cfg.url && S.cfg.key && S.cfg.band && S.cfg.name && S.cfg.auto !== false && navigator.onLine) connect();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

@@ -40,6 +40,7 @@ const Sync = (() => {
     else if (/invalid supabaseurl|invalid url/i.test(raw)) msg = 'Supabase URL 형식이 잘못되었습니다. https://xxxx.supabase.co 형태여야 합니다.';
     else if (/failed to fetch|networkerror|load failed|network request failed|err_name/i.test(raw)) msg = 'Supabase 주소에 접속할 수 없습니다. URL 철자를 확인하세요. 프로젝트가 일시 중지(Paused)되어 있으면 대시보드에서 Restore를 누르세요.';
     else if (/api key|apikey|jwt|unauthorized|401|invalid.*key|no api key/i.test(raw)) msg = '키가 올바르지 않습니다. API Keys 화면의 Publishable key(sb_publishable_...)를 복사 버튼으로 다시 복사해 넣으세요.';
+    else if (/permission denied/i.test(raw)) msg = '테이블 사용 권한이 없습니다. 새 supabase.sql 전체를 SQL Editor에서 다시 실행하세요. (권한을 주는 줄이 추가되었습니다)';
     else if (/relation|does not exist|schema cache|could not find the table/i.test(raw)) msg = '테이블이 없습니다. supabase.sql을 이 프로젝트의 SQL Editor에서 실행했는지 확인하세요.';
     else if (stage === 'realtime') msg = '데이터베이스는 연결됐지만 실시간 연결(리더 따라가기)에 실패했습니다.';
     else msg = '연결하지 못했습니다.';
@@ -116,25 +117,38 @@ const Sync = (() => {
     emit();
   }
   const path = id => `${cfg.band}/${id}.pdf`;
+  const apath = id => `${cfg.band}/audio/${id}`;
   const ok = r => {
     if (!r.error) return r.data;
     const m = r.error.message || '';
-    throw new Error(/marks/.test(m) ? '서버에 구간 저장 칸이 없습니다. supabase.sql을 SQL Editor에서 다시 실행하세요.' : m);
+    throw new Error(/marks/.test(m) ? '서버에 구간 저장 칸이 없습니다. supabase.sql을 SQL Editor에서 다시 실행하세요.'
+      : /permission denied/i.test(m) ? '테이블 사용 권한이 없습니다. 새 supabase.sql을 SQL Editor에서 다시 실행하세요.'
+      : /events|rsvps/.test(m) && /exist|find|schema/i.test(m) ? '일정 기능용 테이블이 없습니다. 새 supabase.sql을 SQL Editor에서 다시 실행하세요.' : m);
   };
 
   async function pushSong(song, blob) {
     need();
     if (blob) ok(await client.storage.from(BUCKET).upload(path(song.id), blob, { upsert: true, contentType: 'application/pdf' }));
-    ok(await client.from('songs').upsert({
+    const row = {
       id: song.id, band: cfg.band, title: song.title, artist: song.artist || '', key: song.key || '',
       bpm: song.bpm ? Number(song.bpm) : null, memo: song.memo || '', pages: song.pages || null, marks: song.marks || [],
-      updated_at: new Date(song.updated || Date.now()).toISOString(),
-    }));
+      audio: song.audio && !song.audio.local ? song.audio : null, updated_at: new Date(song.updated || Date.now()).toISOString(),
+    };
+    let r = await client.from('songs').upsert(row);
+    if (r.error && /audio/.test(r.error.message || '')) {
+      // 서버가 예전 구조(음원 칸 없음)면 음원 정보만 빼고 저장한 뒤 알려준다
+      delete row.audio;
+      r = await client.from('songs').upsert(row);
+      ok(r);
+      send('lib', {});
+      throw new Error('악보는 공유됐지만 음원 정보는 저장하지 못했습니다. 새 supabase.sql을 SQL Editor에서 다시 실행하세요.');
+    }
+    ok(r);
     send('lib', {});
   }
   async function deleteSong(id) {
     need();
-    await client.storage.from(BUCKET).remove([path(id)]);
+    await client.storage.from(BUCKET).remove([path(id), apath(id)]);
     ok(await client.from('annotations').delete().eq('band', cfg.band).eq('song_id', id));
     ok(await client.from('songs').delete().eq('band', cfg.band).eq('id', id));
     send('lib', {});
@@ -163,6 +177,43 @@ const Sync = (() => {
     need();
     return ok(await client.storage.from(BUCKET).download(path(id)));
   }
+  /* 연습 음원 */
+  async function uploadAudio(id, blob) {
+    need();
+    ok(await client.storage.from(BUCKET).upload(apath(id), blob, { upsert: true, contentType: blob.type || 'audio/mpeg' }));
+  }
+  async function downloadAudio(id) { need(); return ok(await client.storage.from(BUCKET).download(apath(id))); }
+  async function removeAudio(id) { need(); await client.storage.from(BUCKET).remove([apath(id)]); }
+
+  /* 합주 일정과 참석 여부 */
+  async function pushEvent(e) {
+    need();
+    ok(await client.from('events').upsert({
+      id: e.id, band: cfg.band, title: e.title, starts: e.start, ends: e.end || '', place: e.place || '',
+      set_id: e.setId || null, memo: e.memo || '', updated_at: new Date(e.updated || Date.now()).toISOString(),
+    }));
+    send('lib', {});
+  }
+  async function deleteEvent(id) {
+    need();
+    ok(await client.from('rsvps').delete().eq('band', cfg.band).eq('event_id', id));
+    ok(await client.from('events').delete().eq('band', cfg.band).eq('id', id));
+    send('lib', {});
+  }
+  async function setRsvp(eventId, name, status) {
+    need();
+    ok(await client.from('rsvps').upsert({ band: cfg.band, event_id: eventId, name, status, updated_at: new Date().toISOString() }, { onConflict: 'band,event_id,name' }));
+    send('lib', {});
+  }
+  async function pullEvents() {
+    need();
+    const [a, b] = await Promise.all([
+      client.from('events').select('*').eq('band', cfg.band),
+      client.from('rsvps').select('*').eq('band', cfg.band),
+    ]);
+    return { events: ok(a), rsvps: ok(b) };
+  }
+
   async function pushInk(songId, page, strokes) {
     need();
     ok(await client.from('annotations').upsert({
@@ -178,5 +229,6 @@ const Sync = (() => {
   return {
     hooks, state: st, connect, disconnect, normUrl, normKey, setRole, send, isOn: on, name: () => cfg && cfg.name,
     pushSong, deleteSong, pushSet, deleteSet, pullAll, download, pushInk, pullInk,
+    uploadAudio, downloadAudio, removeAudio, pushEvent, deleteEvent, setRsvp, pullEvents,
   };
 })();
