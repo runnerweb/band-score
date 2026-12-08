@@ -1262,7 +1262,31 @@ function renderSync() {
   for (const b of $$('#vRole button')) b.classList.toggle('on', b.dataset.role === st.role);
   const leader = st.members.find(m => m.role === 'lead');
   $('#vLeader').textContent = on ? (st.role === 'lead' ? '내가 넘기면 모두 따라옵니다' : leader ? `리더: ${leader.name}` : '리더 없음') : '';
+  setLock(on && st.role !== 'lead' && leader ? leader.name : null);
 }
+
+/* 리더 잠금: 다른 멤버가 리더면 리더가 풀 때까지 이 기기는 아무 조작도 못 하고 리더 화면만 따라간다.
+   리더 기기의 연결이 끊기면(앱 종료, 오프라인) 접속자 목록에서 빠지면서 자동으로 풀린다. */
+let LOCK = null;
+function setLock(who) {
+  const was = LOCK; LOCK = who;
+  $('#lockOv').hidden = !who;
+  document.body.classList.toggle('locked', !!who);
+  if (!who) { if (was) toast('리더가 풀려서 다시 자유롭게 쓸 수 있습니다'); return; }
+  $('#lockWho').textContent = who;
+  if (Sync.state.role !== 'follow') Sync.setRole('follow');
+  if (was) return;
+  for (const d of $$('dialog[open]')) d.close();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  if (V.placing) stopPlacing();
+  if (V.inking) setInking(false);
+  if (!AU.paused) AU.pause();
+  if (M.on || M.timer) mStop();
+  if (V.open) { $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; updateChrome(); renderAudio(); }
+}
+for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, e => { if (LOCK) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchmove', 'touchend', 'wheel', 'contextmenu', 'dragstart', 'drop'])
+  addEventListener(t, e => { if (LOCK) { if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
 Sync.hooks.onStatus = renderSync;
 
 function fillCfg() { const f = $('#cfgForm'); for (const k of ['name', 'band', 'url', 'key']) f.elements[k].value = S.cfg[k] || ''; }

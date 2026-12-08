@@ -252,3 +252,11 @@ dialog h2{margin-bottom:14px}
   .vtitle b{font-size:16px}
   .metro{top:auto;bottom:calc(10px + var(--safe-b));right:10px;left:10px;width:auto}
 }
+
+/* 리더 잠금: 다른 멤버가 리더일 때 모든 조작을 막는다 */
+.lockov{position:fixed;inset:0;z-index:45;touch-action:none;-webkit-user-select:none;user-select:none;display:flex;align-items:flex-end;justify-content:center;padding:0 12px calc(18px + var(--safe-b))}
+.lockov[hidden]{display:none}
+.lockbadge{background:#141517e6;color:#fff;border:1px solid #ffffff30;border-radius:14px;padding:10px 16px;font-size:15px;text-align:center;box-shadow:0 4px 16px #0006;pointer-events:none}
+.lockbadge b{color:#ffcf4a}
+.lockbadge small{display:block;font-size:12px;color:#bbb;margin-top:2px}
+body.locked #toast{bottom:calc(96px + var(--safe-b))}
