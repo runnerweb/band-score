@@ -575,7 +575,7 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- 필기 ---------- */
 /* 빠른 탭: 손가락으로 선을 긋자마자 버튼을 누르면 브라우저가 click을 빠뜨리는 경우가 있어,
    악보 화면의 버튼은 손을 뗄 때(pointerup) 바로 누른 것으로 처리한다. 뒤따라오는 진짜 click은 한 번 무시한다. */
-const FAST = '#inkBar, #lockZoom';
+const FAST = '#inkBar, #lockZoom, .vtop, #audioPanel'; // 터치로 끈 직후 click이 빠지는 경우를 막는다
 let fastDown = null, fastSkip = 0;
 addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') return;
@@ -1223,7 +1223,48 @@ YTA.addEventListener('ratefix', e => toast(`유튜브는 이 속도를 지원하
 function placeYt() {
   const w = $('#ytWrap'); if (w.hidden) return;
   const p = $('#audioPanel');
-  w.classList.toggle('up', !p.hidden && innerWidth <= 600);
+  const pos = S.cfg.ytPos;
+  w.classList.toggle('moved', !!pos);
+  w.classList.toggle('up', !pos && !p.hidden && innerWidth <= 600);
+  if (!pos) { w.style.left = w.style.top = ''; return; }
+  const a = ytArea(w);
+  w.style.left = Math.round(a.x0 + pos.x * a.mx) + 'px'; w.style.top = Math.round(a.y0 + pos.y * a.my) + 'px';
+}
+/* 옮길 수 있는 범위: 위 메뉴 아래부터 화면 끝까지 (메뉴 버튼을 가리지 않게) */
+function ytArea(w) {
+  const host = w.offsetParent || document.body;
+  const x0 = 6, y0 = ($('.vtop') ? $('.vtop').offsetHeight : 0) + 6;
+  return { host, x0, y0, mx: Math.max(0, host.clientWidth - w.offsetWidth - x0 * 2), my: Math.max(0, host.clientHeight - w.offsetHeight - y0 - 6) };
+}
+/* 유튜브 창 끌어서 옮기기 (영상 위는 유튜브가 터치를 받으므로 위쪽 손잡이로 옮긴다) */
+{
+  const w = $('#ytWrap'), g = $('#ytGrip');
+  let d = null, lastTap = 0;
+  g.addEventListener('pointerdown', e => {
+    if (LOCK) return;
+    e.preventDefault();
+    const a = ytArea(w), hr = a.host.getBoundingClientRect(), r = w.getBoundingClientRect();
+    d = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, hr, a, moved: false, sx: e.clientX, sy: e.clientY };
+    try { g.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  g.addEventListener('pointermove', e => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
+    d.moved = true; w.classList.add('dragging', 'moved'); w.classList.remove('up');
+    const { x0, y0, mx, my } = d.a;
+    const x = Math.min(x0 + mx, Math.max(x0, e.clientX - d.hr.left - d.dx)), y = Math.min(y0 + my, Math.max(y0, e.clientY - d.hr.top - d.dy));
+    w.style.left = x + 'px'; w.style.top = y + 'px';
+    d.pos = { x: mx ? (x - x0) / mx : 0, y: my ? (y - y0) / my : 0 };
+  });
+  const end = e => {
+    if (!d || e.pointerId !== d.id) return;
+    w.classList.remove('dragging');
+    if (d.moved && d.pos) { S.cfg.ytPos = d.pos; DB.put('kv', S.cfg, 'cfg'); }
+    else if (Date.now() - lastTap < 350) { delete S.cfg.ytPos; DB.put('kv', S.cfg, 'cfg'); placeYt(); toast('유튜브 창을 원래 자리로 돌렸습니다'); }
+    else lastTap = Date.now();
+    d = null;
+  };
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
 }
 addEventListener('resize', debounce(placeYt, 120));
 
