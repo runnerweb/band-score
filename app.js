@@ -507,9 +507,10 @@ stage.addEventListener('pointerup', e => {
   if (V.placing && Math.abs(dx) < 14 && Math.abs(dy) < 14) {
     const box = e.target.closest('.pg');
     if (!box) return toast('악보 위를 탭하세요');
-    const r = box.getBoundingClientRect();
+    const pos = barAt(box, e.clientX, e.clientY);
     stopPlacing();
-    return openMarkDlg(null, { page: +box.dataset.p, y: Math.round(Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) * 1e4) / 1e4 });
+    if (V.moveId) return moveMark(V.moveId, pos);
+    return openMarkDlg(null, pos);
   }
   if (V.zoom === 1 && V.mode === 'page' && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) return dx < 0 ? next() : prev();
   if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 500) {
@@ -846,14 +847,16 @@ stage.addEventListener('pointercancel', gEnd, true);
 
 /* ---------- 구간 바로가기 ---------- */
 const marksOf = s => (s && Array.isArray(s.marks) ? s.marks : []);
-const sortedMarks = () => [...marksOf(V.song)].sort((a, b) => a.page - b.page || a.y - b.y);
+const sortedMarks = () => [...marksOf(V.song)].sort((a, b) => a.page - b.page || (Math.abs(a.y - b.y) > 0.025 ? a.y - b.y : (a.x ?? 0) - (b.x ?? 0)));
 
 function drawTags(box) {
   for (const t of box.querySelectorAll('.mk')) t.remove();
   const p = +box.dataset.p;
   for (const m of marksOf(V.song).filter(m => m.page === p)) {
     const t = document.createElement('div');
-    t.className = 'mk'; t.dataset.mk = m.id; t.style.top = (m.y * 100) + '%';
+    t.className = 'mk'; t.dataset.mk = m.id;
+    t.style.top = (m.y * 100) + '%'; t.style.left = ((m.x ?? 0.02) * 100) + '%';
+    if (m.h) { const i = document.createElement('i'); i.style.height = (m.h * box.dataset.bh / box.dataset.bw * 100) + 'cqw'; t.append(i); }
     const s = document.createElement('span'); s.textContent = m.label; t.append(s);
     box.append(t);
   }
@@ -898,7 +901,7 @@ async function jumpToMark(id, remote = false, fromAudio = false) {
     if (b) {
       const off = $('#viewer').classList.contains('hide-chrome') ? 24 : $('.vtop').offsetHeight + 16;
       V.page = m.page;
-      stage.scrollTo({ top: Math.max(0, b.offsetTop + m.y * b.offsetHeight - off), behavior: 'smooth' });
+      stage.scrollTo({ top: Math.max(0, b.offsetTop + m.y * b.offsetHeight - off - 30), behavior: 'smooth' });
     }
   }
   updateChrome();
@@ -913,13 +916,72 @@ async function jumpToMark(id, remote = false, fromAudio = false) {
   }
 }
 
+/* 탭한 곳 근처의 마디선(세로줄)을 찾아 그 마디 시작에 구간을 붙인다 */
+function barAt(box, cx, cy) {
+  const r = box.getBoundingClientRect();
+  const cl = v => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
+  const pos = { page: +box.dataset.p, x: cl((cx - r.left) / r.width), y: cl((cy - r.top) / r.height) };
+  try {
+    const cv = box.querySelector('canvas.pdf');
+    if (!cv || !cv.width) return pos;
+    const k = cv.width / r.width; // 화면 px → 캔버스 px
+    const px = (cx - r.left) * k, py = (cy - r.top) * k;
+    const wx = Math.round(28 * k), wy = Math.round(70 * k);
+    const x0 = Math.max(0, Math.round(px - wx)), x1 = Math.min(cv.width, Math.round(px + wx));
+    const y0 = Math.max(0, Math.round(py - wy)), y1 = Math.min(cv.height, Math.round(py + wy));
+    const W = x1 - x0, H = y1 - y0; if (W < 3 || H < 3) return pos;
+    const d = cv.getContext('2d', { willReadFrequently: true }).getImageData(x0, y0, W, H).data;
+    const ty = Math.round(py - y0);
+    let best = null;
+    const cols = [];
+    for (let x = 0; x < W; x++) {
+      // 탭한 높이를 지나는 어두운 세로 줄의 길이
+      const dark = yy => { const i = (yy * W + x) * 4; return d[i + 3] > 128 && d[i] + d[i + 1] + d[i + 2] < 330; };
+      let a = ty, b = ty, gap = 0;
+      if (!dark(ty)) { let f = -1; for (let o = 1; o <= Math.round(6 * k) && f < 0; o++) { if (ty - o >= 0 && dark(ty - o)) f = ty - o; else if (ty + o < H && dark(ty + o)) f = ty + o; } if (f < 0) { cols.push(0); continue; } a = b = f; }
+      while (a > 0 && (dark(a - 1) || (gap < 2 && ++gap))) a--;
+      gap = 0; while (b < H - 1 && (dark(b + 1) || (gap < 2 && ++gap))) b++;
+      cols.push(b - a); if (!best || b - a > best.len) best = { len: b - a };
+      cols[x] = { len: b - a, a, b };
+    }
+    const minLen = 14 * k;
+    if (!best || best.len < minLen) return pos;
+    // 충분히 긴 세로줄 중 탭한 곳에서 가장 가까운 것 (가는 줄은 여러 칸이므로 가운데로)
+    let pick = null;
+    for (let x = 0; x < W; x++) {
+      const c = cols[x]; if (!c || !c.len || c.len < Math.max(minLen, best.len * 0.75)) continue;
+      const dist = Math.abs(x + x0 - px);
+      if (!pick || dist < pick.dist) pick = { x, dist, c };
+    }
+    if (!pick) return pos;
+    let xa = pick.x, xb = pick.x;
+    while (xa > 0 && cols[xa - 1] && cols[xa - 1].len >= pick.c.len * 0.75) xa--;
+    while (xb < W - 1 && cols[xb + 1] && cols[xb + 1].len >= pick.c.len * 0.75) xb++;
+    if ((xb - xa) > 4 * k) return pos; // 굵은 덩어리(음표 머리, 글자)는 마디선이 아니다
+    pos.x = cl(((xa + xb) / 2 + x0) / cv.width);
+    pos.y = cl((pick.c.a + y0) / cv.height);
+    pos.h = cl((pick.c.b - pick.c.a) / cv.height);
+    pos.snap = true;
+  } catch (_) {}
+  return pos;
+}
+async function moveMark(id, pos) {
+  V.moveId = null;
+  const s = V.song; if (!s) return;
+  s.marks = marksOf(s).map(m => (m.id === id ? { ...m, page: pos.page, x: pos.x, y: pos.y, h: pos.h || null } : m));
+  renderMarks();
+  const t = stage.querySelector(`.mk[data-mk="${CSS.escape(id)}"]`);
+  if (t) t.classList.add('hit');
+  toast(pos.snap ? '마디선에 맞춰 옮겼습니다' : '탭한 위치로 옮겼습니다');
+  await saveSong(s);
+}
 function startPlacing() {
   if (V.inking) setInking(false);
   V.placing = true;
   $('#marksPanel').hidden = true;
   stage.classList.add('placing');
   showChrome(false); updateChrome();
-  toast('악보에서 구간이 시작하는 줄을 탭하세요 (취소: Esc)', 4000);
+  toast(V.moveId ? '새 위치의 마디 시작(마디선 근처)을 탭하세요 (취소: Esc)' : '구간이 시작하는 마디의 마디선 근처를 탭하세요 (취소: Esc)', 4000);
 }
 function stopPlacing() {
   if (!V.placing) return;
@@ -935,7 +997,7 @@ function openMarkDlg(id, pos) {
   mkEdit = { id: m ? m.id : null, ...(pos || {}) };
   $('#mkTitle').textContent = m ? '구간 고치기' : `${pos.page}쪽에 구간 추가`;
   $('#mkLabel').value = m ? m.label : '';
-  $('#mkDel').hidden = !m;
+  $('#mkDel').hidden = $('#mkMove').hidden = !m;
   $('#markDlg').showModal();
 }
 /* 같은 이름이 이미 있으면 번호를 붙인다: Verse → Verse 2 */
@@ -954,7 +1016,8 @@ async function saveMark(label) {
   if (id) s.marks = s.marks.map(m => (m.id === id ? { ...m, label } : m));
   else {
     id = uid();
-    const m = { id, label, page: mkEdit.page, y: mkEdit.y };
+    const m = { id, label, page: mkEdit.page, x: mkEdit.x, y: mkEdit.y };
+    if (mkEdit.h) m.h = mkEdit.h;
     if (A.placeT != null && audioReady()) { m.t = A.placeT; A.followMark = id; toast(`'${label}'을(를) 음원 ${fmt1(m.t)}에 연결했습니다`); }
     s.marks.push(m);
   }
@@ -967,13 +1030,14 @@ async function saveMark(label) {
   await saveSong(s);
 }
 $('#vMarks').addEventListener('click', () => {
-  if (V.placing) return stopPlacing();
+  if (V.placing) { V.moveId = null; return stopPlacing(); }
   const p = $('#marksPanel'); p.hidden = !p.hidden;
   if (!p.hidden) { if (V.inking) setInking(false); $('#metro').hidden = $('#audioPanel').hidden = true; renderAudio(); }
   showChrome(p.hidden); updateChrome();
 });
 $('#mkAdd').addEventListener('click', () => {
   // 음악을 들으며 구간이 시작될 때 누르면 그 순간의 음원 시간을 새 구간에 연결한다
+  V.moveId = null;
   A.placeT = audioReady() && (!AU.paused || AU.currentTime > 0) ? Math.round(AU.currentTime * 10) / 10 : null;
   startPlacing();
 });
@@ -989,6 +1053,11 @@ $('#mkList').addEventListener('click', e => {
 $('#mkPresets').addEventListener('click', e => { const b = e.target.closest('[data-label]'); if (b) saveMark(numbered(b.dataset.label)); });
 $('#markForm').addEventListener('submit', e => { e.preventDefault(); saveMark($('#mkLabel').value); });
 $('#mkCancel').addEventListener('click', () => { $('#markDlg').close(); mkEdit = null; });
+$('#mkMove').addEventListener('click', () => {
+  if (!mkEdit || !mkEdit.id) return;
+  V.moveId = mkEdit.id; $('#markDlg').close(); mkEdit = null;
+  startPlacing();
+});
 $('#mkDel').addEventListener('click', async () => {
   const s = V.song; if (!s || !mkEdit || !mkEdit.id) return;
   s.marks = marksOf(s).filter(m => m.id !== mkEdit.id);
@@ -1159,8 +1228,8 @@ function renderAudio() {
   $('#mkAudio').hidden = !s.audio;
   $('#mkPlay').textContent = AU.paused ? '재생' : '일시정지';
   if (!seeking) $('#mkTime').textContent = fmt1(audioReady() ? AU.currentTime : 0);
-  $('#mkHelp').textContent = s.audio ? '음악을 들으며 구간이 시작될 때 [+ 구간 추가]를 누르고 악보에서 그 줄을 탭하면, 누른 순간의 음원 시간이 함께 연결됩니다.'
-    : '추가를 누른 뒤 악보에서 구간이 시작하는 줄을 탭하세요. 숫자 키 1~9로도 이동할 수 있습니다.';
+  $('#mkHelp').textContent = s.audio ? '음악을 들으며 구간이 시작될 때 [+ 구간 추가]를 누르고 악보에서 그 마디를 탭하면, 누른 순간의 음원 시간이 함께 연결됩니다.'
+    : '추가를 누른 뒤 구간이 시작하는 마디의 마디선 근처를 탭하세요. 숫자 키 1~9로도 이동할 수 있습니다.';
   const has = !!s.audio;
   $('#aEmpty').hidden = has; $('#aMain').hidden = !has;
   $('#aName').textContent = has ? (isYt(s.audio) ? '유튜브 · ' : '') + s.audio.name + (s.audio.local ? ' · 이 기기에만 있음' : '') : '';

@@ -489,3 +489,9 @@ body{overflow-x:hidden}
 .mkaudio .vbtn{flex:1;min-height:38px;padding:0 8px}
 .mkaudio .vbtn.primary{flex:1.3}
 .mkaudio span{flex:none;min-width:52px;text-align:right;font-size:13px;color:#a9aaae;font-variant-numeric:tabular-nums}
+
+/* 구간 표시: 마디선에 붙는 리허설 마크 */
+.pg{container-type:inline-size}
+.mk{right:auto;width:0;border-top:0}
+.mk span{left:-2px;top:auto;bottom:3px;transform:none;border-radius:5px 5px 5px 0;padding:2px 7px;font-size:11px}
+.mk i{position:absolute;left:-1px;top:0;width:3px;border-radius:2px;background:var(--red);opacity:.8}
