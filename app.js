@@ -557,12 +557,34 @@ async function wake(on) {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && V.open) wake(true); });
 
 /* ---------- 필기 ---------- */
+/* 빠른 탭: 손가락으로 선을 긋자마자 버튼을 누르면 브라우저가 click을 빠뜨리는 경우가 있어,
+   악보 화면의 버튼은 손을 뗄 때(pointerup) 바로 누른 것으로 처리한다. 뒤따라오는 진짜 click은 한 번 무시한다. */
+const FAST = '#inkBar, #viewer .vtop, #viewer .metro, #vSet, #lockZoom';
+let fastDown = null, fastSkip = 0;
+addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  const b = e.target.closest && e.target.closest('button');
+  fastDown = b && b.closest(FAST) ? { b, x: e.clientX, y: e.clientY } : null;
+}, true);
+addEventListener('pointerup', e => {
+  const d = fastDown; fastDown = null;
+  if (!d || e.pointerType === 'mouse') return;
+  const b = e.target.closest && e.target.closest('button');
+  if (b !== d.b || b.disabled || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 20) return;
+  fastSkip = Date.now() + 600;
+  b.click();
+}, true);
+addEventListener('click', e => {
+  if (e.isTrusted && Date.now() < fastSkip && e.target.closest && e.target.closest(FAST)) { fastSkip = 0; e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+
 const inkKey = layer => V.song.id + '|' + layer;
 const strokesOf = (layer, p) => (V.ink[layer][p] ||= []);
 
 function setInking(on) {
   V.inking = on;
   stage.classList.toggle('inking', on);
+  document.body.classList.toggle('inking', on);
   $('#inkBar').hidden = !on;
   if (on) {
     stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; showChrome(false);
@@ -583,7 +605,8 @@ $('#inkBar').addEventListener('click', e => {
   if (b.dataset.color) V.color = b.dataset.color;
   for (const x of $$('#inkBar [data-tool]')) x.classList.toggle('on', x === b);
 });
-const INK_SIZES = [0.5, 1, 1.8, 3];
+const INK_PEN_PX = [1.2, 2.5, 4.5, 8], INK_HL_PX = [8, 14, 22, 32];
+const INK_SIZES = INK_PEN_PX;
 function setInkSize(i, save) {
   V.size = Math.min(INK_SIZES.length - 1, Math.max(0, i | 0));
   for (const x of $$('#inkSize button')) x.classList.toggle('on', +x.dataset.size === V.size);
@@ -675,8 +698,10 @@ function bindInk(box) {
     const layer = V.layer, mine = cur;
     inkAbort = () => { if (cur !== mine) return; V.ink[layer][page] = mine.prev; cur = null; drawInk(box); };
     if (V.tool === 'eraser') { cur.erase = true; erase(pos(e)); drawInk(box); return; }
-    const k = INK_SIZES[V.size] || 1;
-    cur.s = { k: V.tool, c: V.color, w: Math.round((V.tool === 'hl' ? 0.022 : 0.0035) * k * 1e5) / 1e5, p: pos(e) };
+    // 두께는 지금 화면에 보이는 크기 기준(px)으로 정한다: 폰처럼 악보가 작게 보여도 단계 차이가 분명하고, 확대하면 더 가늘게 쓸 수 있다
+    const shownW = cv.getBoundingClientRect().width || 1;
+    const px = (V.tool === 'hl' ? INK_HL_PX : INK_PEN_PX)[V.size] ?? 3;
+    cur.s = { k: V.tool, c: V.color, w: Math.round(px / shownW * 1e5) / 1e5, p: pos(e) };
     strokesOf(V.layer, page).push(cur.s);
     cur.changed = true;
     drawInk(box);

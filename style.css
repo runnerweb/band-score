@@ -416,3 +416,11 @@ body.locked #toast{bottom:calc(100px + var(--safe-b))}
 .sizes button{min-width:40px;display:grid;place-items:center}
 .sizes i{display:block;width:var(--d);height:var(--d);border-radius:50%;background:currentColor}
 .sizes button.on{background:#f3f1ec;color:#111}
+
+/* 필기 중 알림은 위쪽에 띄워 필기 막대를 가리지 않는다 */
+body.inking #toast{top:calc(16px + var(--safe-t));bottom:auto;transform:translate(-50%,-16px)}
+body.inking #toast.on{transform:translate(-50%,0)}
+.sizes i{min-width:2px;min-height:2px}
+
+/* 버튼은 두 번 탭 확대 판정을 하지 않게 해서, 필기 직후 바로 눌러도 반응하게 한다 */
+button,.btn,.vbtn,label,select,input,.inkbar,.inkbar *{touch-action:manipulation}
