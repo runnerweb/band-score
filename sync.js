@@ -146,7 +146,7 @@ const Sync = (() => {
     if (missing.length) {
       ok(r);
       send('lib', {});
-      throw new Error(`악보는 공유됐지만 ${missing.join('·')}는 서버에 저장하지 못했습니다. 새 supabase.sql을 Supabase SQL Editor에서 다시 실행하세요.`);
+      throw Object.assign(new Error(`악보는 공유됐지만 ${missing.join('·')}는 서버에 저장하지 못했습니다. 새 supabase.sql을 Supabase SQL Editor에서 다시 실행하세요.`), { partial: true });
     }
     ok(r);
     send('lib', {});

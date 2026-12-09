@@ -118,8 +118,13 @@ async function saveSong(song, blob) {
   if (Sync.isOn()) {
     // 구간(이름표)은 서버 저장을 기다리지 않고 바로 멤버에게 보낸다
     if (song.synced) Sync.send('marks', { songId: song.id, marks: marksOf(song), lyrics: song.lyrics || '' });
-    try { await Sync.pushSong(song, blob || (song.synced ? null : await DB.get('files', song.id))); song.synced = true; song.srv = song.updated; await DB.put('songs', song); }
-    catch (e) { toast('밴드에 올리지 못했습니다: ' + e.message, 4000); }
+    try { await Sync.pushSong(song, blob || (song.synced ? null : await DB.get('files', song.id))); song.synced = true; song.srv = song.updated; delete song.dirty; await DB.put('songs', song); }
+    catch (e) {
+      // 연결이 끊겨 못 올린 변경(구간·가사 등)은 기억해 두었다가 다음 받기 때 다시 올린다
+      if (song.synced && !e.partial) { song.dirty = true; await DB.put('songs', song); }
+      else if (e.partial) { song.srv = song.updated; delete song.dirty; await DB.put('songs', song); }
+      toast('밴드에 올리지 못했습니다: ' + e.message, 4000);
+    }
   }
 }
 
@@ -324,7 +329,7 @@ async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = 
   if (V.inking) setInking(false);
   stopPlacing();
   if (A.songId && A.songId !== id) audioReset();
-  if (!V.song || V.song.id !== id) V.zoom = 1;
+  if (!V.song || V.song.id !== id) { V.zoom = 1; if (lyS) lyFlush(); }
   V.song = song; V.doc = doc; V.set = set; V.idx = idx; V.undo = [];
   V.page = Math.min(Math.max(1, page), doc.numPages);
   V.ink = { band: (await DB.get('ink', id + '|band')) || {}, me: (await DB.get('ink', id + '|me')) || {} };
@@ -358,6 +363,7 @@ function closeViewer() {
   mStop();
   stopPlacing();
   audioReset();
+  if (lyS) lyFlush();
   $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = $('#lyPanel').hidden = true;
   $('#viewer').hidden = true;
   document.body.style.overflow = '';
@@ -1899,10 +1905,23 @@ function renderLyrics() {
   $('#lyEdit').textContent = text.trim() ? '수정' : '입력';
   $('#lyTitle').textContent = s ? s.title + (s.artist ? ' · ' + s.artist : '') : '가사';
 }
+let lyS = null; // 가사를 고치고 있는 곡 (편집 중에 곡이 바뀌어도 이 곡에 저장)
 function lyEditing(on) {
   if (on && (LOCK || !V.song)) return;
   $('#lyForm').hidden = !on; $('#lyView').hidden = on; $('#lyEdit').hidden = on;
+  lyS = on ? V.song : null;
   if (on) { $('#lyText').value = V.song.lyrics || ''; $('#lyText').focus(); }
+}
+/* 고치던 가사를 잃지 않게 저장하고 편집을 닫는다 (곡이 바뀌거나 리더를 따라가게 될 때) */
+async function lyFlush() {
+  const s = lyS; if (!s || $('#lyForm').hidden) return lyEditing(false);
+  const t = $('#lyText').value.replace(/\r\n?/g, '\n').replace(/\s+$/, '').slice(0, 20000);
+  lyEditing(false);
+  if (t === (s.lyrics || '')) return;
+  s.lyrics = t;
+  if (V.song === s) renderLyrics();
+  toast(`'${s.title}' 가사를 저장했습니다`);
+  await saveSong(s);
 }
 $('#vLyrics').addEventListener('click', () => {
   const p = $('#lyPanel'); p.hidden = !p.hidden;
@@ -1912,7 +1931,7 @@ $('#vLyrics').addEventListener('click', () => {
 });
 $('#lyDown').addEventListener('click', () => setLyFs(lyFs() - 2));
 $('#lyUp').addEventListener('click', () => setLyFs(lyFs() + 2));
-$('#lyClose').addEventListener('click', () => { lyEditing(false); $('#lyPanel').hidden = true; showChrome(true); updateChrome(); });
+$('#lyClose').addEventListener('click', () => { lyFlush(); $('#lyPanel').hidden = true; showChrome(true); updateChrome(); });
 /* 가사 창 크기: 전체 화면 ↔ 작은 창 (기기마다 기억) */
 function placeLy() {
   const p = $('#lyPanel'), small = !!S.cfg.lySmall;
@@ -1976,12 +1995,12 @@ $('#lyEdit').addEventListener('click', () => lyEditing(true));
 $('#lyCancel').addEventListener('click', () => lyEditing(false));
 $('#lyForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const s = V.song; if (!s || LOCK) return;
+  const s = lyS || V.song; if (!s || LOCK) return;
   const t = $('#lyText').value.replace(/\r\n?/g, '\n').replace(/\s+$/, '').slice(0, 20000);
   lyEditing(false);
   if (t === (s.lyrics || '')) return;
   s.lyrics = t;
-  renderLyrics();
+  if (V.song === s) renderLyrics();
   await saveSong(s);
   toast(Sync.isOn() ? '가사를 저장하고 멤버와 공유했습니다' : '가사를 저장했습니다');
 });
@@ -2104,7 +2123,7 @@ function setLock(who) {
   if (V.inking) setInking(false);
   if (!AU.paused) AU.pause();
   if (M.on || M.timer) mStop();
-  if (V.open) { $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; lyEditing(false); updateChrome(); renderAudio(); }
+  if (V.open) { $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; lyFlush(); updateChrome(); renderAudio(); }
 }
 for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, e => { if (LOCK) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchmove', 'touchend', 'wheel', 'contextmenu', 'dragstart', 'drop'])
@@ -2174,6 +2193,13 @@ async function pullLibrary(quiet) {
   try {
     const { songs, sets } = await Sync.pullAll();
     const ids = new Set(songs.map(r => r.id));
+    // 연결이 끊겨 못 올렸던 내 변경을 다시 올린다 (그 사이 밴드에서 지운 곡은 되살리지 않는다)
+    const retry = S.songs.filter(s => s.dirty && s.synced && ids.has(s.id));
+    for (const s of retry) {
+      try { await Sync.pushSong(s, null); s.srv = s.updated; delete s.dirty; await DB.put('songs', s); }
+      catch (e) { if (e.partial) { s.srv = s.updated; delete s.dirty; await DB.put('songs', s); } }
+    }
+    const pushed = new Set(retry.filter(s => !s.dirty).map(s => s.id));
     for (const s of S.songs.filter(s => s.synced && !ids.has(s.id))) {
       if (V.open && V.song && V.song.id === s.id) { if (location.hash === '#play') history.back(); closeViewer(); toast(`'${s.title}'이(가) 밴드에서 삭제되어 닫았습니다`, 4000); }
       await removeLocalSong(s.id);
@@ -2183,7 +2209,8 @@ async function pullLibrary(quiet) {
       const ru = Date.parse(r.updated_at) || 0;
       const loc = songById(r.id);
       // 기기마다 시계가 달라 '내 기기 수정 시각'과 비교하면 멤버 변경을 놓칠 수 있다 → 서버 시각이 바뀌었으면 받는다
-      if (!loc || (loc.srv != null ? ru !== loc.srv : ru > (loc.updated || 0))) {
+      if (loc && (loc.dirty || pushed.has(loc.id))) { /* 아직 못 올렸거나 방금 올린 내 변경은 덮어쓰지 않는다 */ }
+      else if (!loc || (loc.srv != null ? ru !== loc.srv : ru > (loc.updated || 0))) {
         const meta = { id: r.id, srv: ru, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), lyrics: typeof r.lyrics === 'string' ? r.lyrics : (loc && loc.lyrics) || '', updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.songs.push(meta);
         await DB.put('songs', loc || meta);
@@ -2248,7 +2275,7 @@ Sync.hooks.onMarks = p => {
   const s = p && songById(p.songId); if (!s || !Array.isArray(p.marks)) return;
   if (mkDrag && mkDrag.on && V.song === s) return; // 내가 끄는 중이면 끝난 뒤 서버에서 맞춘다
   s.marks = p.marks;
-  if (typeof p.lyrics === 'string' && !(V.song === s && !$('#lyForm').hidden)) s.lyrics = p.lyrics;
+  if (typeof p.lyrics === 'string' && lyS !== s) s.lyrics = p.lyrics;
   DB.put('songs', s);
   if (V.open && V.song === s) { renderMarks(); renderAudio(); renderLyrics(); }
 };
