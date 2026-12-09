@@ -654,10 +654,3 @@ body.locked .lypanel:not(.small){padding-bottom:calc(150px + var(--safe-b))}
 .lypanel.small #lyVal{min-width:38px}
 .lypanel.small .lyview{padding:2px 4px 16px}
 .lypanel.small .lyform textarea{font-size:16px}
-
-/* 메뉴가 숨겨져도 구간 바로가기 줄은 악보 위에 남긴다 */
-#viewer.hide-chrome .vtop{opacity:1;transform:none;background:none;border-bottom:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none;padding-top:calc(6px + var(--safe-t));padding-bottom:0}
-#viewer.hide-chrome .vtop > .vrow:not(#vChips){display:none}
-#viewer.hide-chrome #vChips{pointer-events:auto;width:max-content;max-width:100%}
-#viewer.hide-chrome #vChips .chip{background:#141518d9;border-color:#ffffff26;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 8px #0006}
-#viewer.hide-chrome #vChips .chip.cur{background:var(--red);border-color:var(--red)}
