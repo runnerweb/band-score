@@ -589,3 +589,9 @@ body{overflow-x:hidden}
 .mk span.press{animation:mkpress .55s linear forwards}
 @keyframes mkpress{to{transform:scale(1.15);background:#b3141c;box-shadow:0 0 0 4px #e5383b55}}
 .pg{-webkit-touch-callout:none}
+
+/* 구간 이름표: 악보에 붙은 고정 크기 (확대·기기·보기 방식과 상관없이 악보 대비 같은 크기) */
+.mk span{font-size:max(9px,1.5cqw);line-height:1.25;padding:.18em .6em;bottom:.3em;left:-.18em;border-radius:.45em .45em .45em 0;letter-spacing:0;box-shadow:0 .15em .6em #0005}
+.mk i{width:max(2px,.28cqw);left:max(-1px,-.14cqw)}
+.mk.drag span{transform:none;box-shadow:0 .4em 1.2em #000a;outline:max(1.5px,.18cqw) solid #fff}
+@keyframes mkpress{to{background:#b3141c;box-shadow:0 0 0 max(3px,.35cqw) #e5383b66}}
