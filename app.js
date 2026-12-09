@@ -1691,6 +1691,77 @@ $('#aDel').addEventListener('click', async () => {
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/* ---------- 한국 공휴일 (관공서의 공휴일에 관한 규정 기준) ----------
+   음력 공휴일(설날·부처님오신날·추석)은 한국천문연구원 월력요항의 양력 날짜.
+   대체공휴일 규칙: 설·추석 연휴가 일요일 또는 다른 공휴일과 겹치면 연휴 다음 첫 평일,
+   어린이날은 토·일·다른 공휴일과 겹치면, 3·1절·노동절·제헌절·광복절·개천절·한글날·부처님오신날·성탄절은 토·일과 겹치면 다음 첫 평일.
+   신정·현충일·선거일은 대체공휴일이 없다. */
+const LUNAR = { // 설날 당일, 부처님오신날, 추석 당일
+  2024: ['02-10', '05-15', '09-17'], 2025: ['01-29', '05-05', '10-06'], 2026: ['02-17', '05-24', '09-25'],
+  2027: ['02-07', '05-13', '09-15'], 2028: ['01-26', '05-02', '10-03'], 2029: ['02-13', '05-20', '09-22'],
+  2030: ['02-03', '05-09', '09-12'],
+};
+const EXTRA_HOL = { // 선거일·임시공휴일 (발표된 것만)
+  '2024-04-10': '국회의원선거', '2024-10-01': '임시공휴일(국군의 날)', '2025-01-27': '임시공휴일', '2025-06-03': '대통령선거',
+  '2026-06-03': '전국동시지방선거', '2028-04-12': '국회의원선거',
+};
+const HOL_CONFIRMED_TO = 2027; // 이 해까지는 공표된 달력과 맞춰 보았고, 이후는 규정으로 계산한 값
+const holCache = new Map();
+function holidays(y) {
+  if (holCache.has(y)) return holCache.get(y);
+  const H = new Map(); // 'YYYY-MM-DD' → [이름]
+  const add = (d, n) => { if (!H.has(d)) H.set(d, []); H.get(d).push(n); };
+  const day = md => `${y}-${md}`;
+  const shift = (d, k) => { const [a, b, c] = d.split('-').map(Number); return ymd(new Date(a, b - 1, c + k)); };
+  const wd = d => { const [a, b, c] = d.split('-').map(Number); return new Date(a, b - 1, c).getDay(); };
+  const WEEKEND = new Set(), SUNONLY = new Set(), OVERLAP = new Set(); // 대체공휴일 대상 종류
+  const fixed = [['01-01', '신정'], ['03-01', '삼일절', 'we'], ['05-05', '어린이날', 'we+'], ['06-06', '현충일'], ['08-15', '광복절', 'we'], ['10-03', '개천절', 'we'], ['10-09', '한글날', 'we'], ['12-25', '성탄절', 'we']];
+  if (y >= 2026) fixed.push(['05-01', '노동절', 'we'], ['07-17', '제헌절', 'we']);
+  const rule = {};
+  for (const [md, n, r] of fixed) { add(day(md), n); if (r) rule[n] = r; }
+  const L = LUNAR[y];
+  const blocks = [];
+  if (L) {
+    for (const [md, n] of [[L[0], '설날'], [L[2], '추석']]) {
+      const c = day(md), b = [shift(c, -1), c, shift(c, 1)];
+      b.forEach((d, i) => add(d, i === 1 ? n : n + ' 연휴'));
+      blocks.push({ name: n, days: b });
+    }
+    add(day(L[1]), '부처님오신날'); rule['부처님오신날'] = 'we';
+  }
+  for (const [d, n] of Object.entries(EXTRA_HOL)) if (d.startsWith(y + '-')) add(d, n);
+  // 대체공휴일 계산
+  const need = []; // [기준일, 이름]
+  for (const [d, names] of [...H.entries()].sort()) {
+    const w = wd(d), we = w === 0 || w === 6;
+    const elig = names.filter(n => rule[n]);
+    if (we) for (const n of elig) need.push([d, n]);
+    else if (names.length > 1 && elig.length) {
+      // 평일에 다른 공휴일과 겹쳐도 대체되는 것은 어린이날뿐 (설·추석은 아래에서 따로)
+      for (const n of elig.filter(n => rule[n] === 'we+')) need.push([d, n]);
+    }
+  }
+  for (const b of blocks) {
+    const hit = b.days.some(d => wd(d) === 0) || b.days.some(d => H.get(d).length > 1);
+    if (hit) need.push([b.days[2], b.name]);
+  }
+  const taken = new Set();
+  for (const [d, n] of need.sort((a, b) => a[0] < b[0] ? -1 : 1)) {
+    let x = shift(d, 1);
+    while (wd(x) === 0 || wd(x) === 6 || H.has(x) || taken.has(x)) x = shift(x, 1);
+    taken.add(x);
+    add(x, `대체공휴일(${n.replace(' 연휴', '')})`);
+  }
+  holCache.set(y, H);
+  return H;
+}
+const holOf = d => holidays(+d.slice(0, 4)).get(d) || [];
+/* 한국 시간 기준 오늘 */
+const kstYmd = (t = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(t);
+
+/* ---------- 일정 종류 ---------- */
+const KINDS = [['합주', '#e5383b'], ['공연', '#a970ff'], ['녹음', '#2aa8e0'], ['모임', '#2fbf71'], ['기타', '#9a9ca2']];
+const kindOf = e => (KINDS.find(k => k[0] === e.kind) || KINDS[0]);
 function evStart(e) {
   const [d, t = '00:00'] = String(e.start).split('T');
   const [y, mo, dd] = d.split('-').map(Number), [h, mi] = t.split(':').map(Number);
@@ -1716,30 +1787,76 @@ function evCard(e, past) {
   const mine = rs.find(r => r.name === myName());
   const names = st => rs.filter(r => r.status === st).map(r => r.name);
   const line = (label, arr) => (arr.length ? `<span><b>${label} ${arr.length}</b> · ${esc(arr.join(', '))}</span>` : '');
-  return `<li class="ev${past ? ' past' : ''}" data-id="${esc(e.id)}">
-    <div class="evdate${s.getDay() === 0 ? ' sun' : ''}"><span>${s.getMonth() + 1}월</span><b>${s.getDate()}</b><i>${DOW[s.getDay()]}요일</i></div>
+  const [kn, kc] = kindOf(e), hol = holOf(ymd(s));
+  return `<li class="ev${past ? ' past' : ''}" data-id="${esc(e.id)}" style="--k:${kc}">
+    <div class="evdate${s.getDay() === 0 || hol.length ? ' sun' : s.getDay() === 6 ? ' sat' : ''}"><span>${s.getMonth() + 1}월</span><b>${s.getDate()}</b><i>${DOW[s.getDay()]}요일</i></div>
     <div>
-      <div class="evtitle">${esc(e.title)} ${dday}</div>
+      <div class="evtitle"><span class="evkind">${esc(kn)}</span>${esc(e.title)} ${dday}</div>
+      ${hol.length ? `<div class="evholi">${esc(hol.join(' · '))}</div>` : ''}
       <div class="evmeta">${pad(s.getHours())}:${pad(s.getMinutes())}${e.end ? '–' + esc(e.end) : ''}${e.place ? ' · ' + esc(e.place) : ''}</div>
       ${e.memo ? `<div class="evmemo">${esc(e.memo)}</div>` : ''}
       ${set ? `<div class="evset">셋리스트: <b>${esc(set.name)}</b> <span class="mute">${set.songIds.length}곡</span><button class="btn" data-act="set">▶ 열기</button></div>` : ''}
       ${past ? '' : `<div class="rsvp" role="group" aria-label="내 참석 여부">${[['yes', '참석'], ['maybe', '미정'], ['no', '불참']].map(([k, l]) => `<button data-st="${k}" class="${mine && mine.status === k ? 'on' : ''}" aria-pressed="${!!(mine && mine.status === k)}">${l}</button>`).join('')}</div>`}
       <div class="who">${line('참석', names('yes'))}${line('미정', names('maybe'))}${line('불참', names('no'))}${rs.length ? '' : '<span>아직 아무도 답하지 않았습니다</span>'}</div>
-      <div class="evact"><button class="btn" data-act="ics">캘린더에 추가</button><button class="btn" data-act="edit">편집</button></div>
+      <div class="evact"><button class="btn" data-act="ics">캘린더에 추가</button><button class="btn" data-act="copy">복제</button><button class="btn" data-act="edit">편집</button></div>
     </div>
   </li>`;
 }
+const CAL = { y: 0, m: 0, sel: '' };
+function evView() { return S.cfg.evView === 'list' ? 'list' : 'cal'; }
+function renderCal() {
+  const today = kstYmd();
+  if (!CAL.y) { CAL.y = +today.slice(0, 4); CAL.m = +today.slice(5, 7); CAL.sel = today; }
+  const { y, m } = CAL;
+  $('#calTitle').textContent = `${y}년 ${m}월`;
+  const first = new Date(y, m - 1, 1), start = new Date(y, m - 1, 1 - first.getDay());
+  const weeks = Math.ceil((first.getDay() + new Date(y, m, 0).getDate()) / 7);
+  const byDay = new Map();
+  for (const e of [...S.events].sort((a, b) => evStart(a) - evStart(b))) { const d = e.start.slice(0, 10); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(e); }
+  let h = '';
+  for (let i = 0; i < weeks * 7; i++) {
+    const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), d = ymd(dt), w = dt.getDay();
+    const hol = holOf(d), evs = byDay.get(d) || [];
+    const cls = ['calcell', dt.getMonth() + 1 !== m && 'out', d === today && 'today', d === CAL.sel && 'sel', (w === 0 || hol.length) && 'red', w === 6 && !hol.length && 'blue', d < today && 'gone'].filter(Boolean).join(' ');
+    const label = `${dt.getMonth() + 1}월 ${dt.getDate()}일 ${DOW[w]}요일${hol.length ? ', ' + hol.join(', ') : ''}${evs.length ? `, 일정 ${evs.length}개` : ''}`;
+    h += `<button class="${cls}" data-d="${d}" role="gridcell" aria-label="${esc(label)}" aria-selected="${d === CAL.sel}">
+      <span class="cd">${dt.getDate()}</span>${hol.length ? `<span class="ch">${esc(hol[0].replace('대체공휴일', '대체').replace(' 연휴', '').replace('전국동시지방선거', '지방선거'))}</span>` : ''}
+      <span class="cev">${evs.slice(0, 3).map(e => { const [, kc] = kindOf(e); return `<i style="--k:${kc}"><b>${esc(e.start.slice(11, 16))}</b> ${esc(e.title)}</i>`; }).join('')}${evs.length > 3 ? `<i class="more">+${evs.length - 3}</i>` : ''}</span>
+      ${evs.length ? `<span class="cdots">${evs.slice(0, 4).map(e => `<em style="--k:${kindOf(e)[1]}"></em>`).join('')}</span>` : ''}
+    </button>`;
+  }
+  $('#calGrid').innerHTML = h;
+  const used = new Set(S.events.map(e => kindOf(e)[0]));
+  $('#calKinds').innerHTML = KINDS.filter(k => used.has(k[0])).map(([n, c]) => `<span style="--k:${c}"><em></em>${esc(n)}</span>`).join('');
+  // 선택한 날
+  const sd = CAL.sel, sdt = new Date(+sd.slice(0, 4), +sd.slice(5, 7) - 1, +sd.slice(8, 10)), sh = holOf(sd), se = byDay.get(sd) || [];
+  const now = new Date();
+  $('#calDay').innerHTML = `<div class="cdhead"><h3>${sdt.getMonth() + 1}월 ${sdt.getDate()}일 <span class="${sdt.getDay() === 0 || sh.length ? 'red' : sdt.getDay() === 6 ? 'blue' : ''}">${DOW[sdt.getDay()]}요일</span>${sd === today ? ' <span class="dday today">오늘</span>' : ''}</h3>
+    ${sh.length ? `<span class="cdhol">${esc(sh.join(' · '))}</span>` : ''}<span class="grow"></span><button class="btn primary" data-act="addon" data-d="${sd}">+ 이 날 일정</button></div>
+    ${se.length ? `<ul class="evlist">${se.map(e => evCard(e, evEnd(e) < now)).join('')}</ul>` : '<p class="mute cdnone">이 날은 일정이 없습니다.</p>'}`;
+  $('#calEst').textContent = y > HOL_CONFIRMED_TO ? `${HOL_CONFIRMED_TO + 1}년부터의 공휴일은 현행 규정으로 계산한 값이라 정부 발표와 다를 수 있습니다.` : '정부가 임시공휴일을 새로 지정하면 앱을 업데이트해야 표시됩니다.';
+}
+function calGo(dy, dm) {
+  if (dm) { const t = new Date(CAL.y, CAL.m - 1 + dm, 1); CAL.y = t.getFullYear(); CAL.m = t.getMonth() + 1; }
+  renderCal();
+}
 function renderEvents() {
+  const v = evView();
+  for (const b of $$('#evView button')) { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', b.dataset.v === v); }
+  $('#evCal').hidden = v !== 'cal'; $('#evListWrap').hidden = v !== 'list';
+  if (v === 'cal') renderCal();
   const now = new Date();
   const sorted = [...S.events].sort((a, b) => evStart(a) - evStart(b));
   const up = sorted.filter(e => evEnd(e) >= now), past = sorted.filter(e => evEnd(e) < now).reverse();
   $('#evList').innerHTML = up.map(e => evCard(e, false)).join('');
   $('#evEmpty').hidden = up.length > 0;
+  $('#evEmpty').classList.toggle('hidecal', v === 'cal');
   $('#evPast').hidden = !past.length;
   $('#evPast summary').textContent = `지난 일정 ${past.length}개`;
   $('#evPast ul').innerHTML = past.slice(0, 30).map(e => evCard(e, true)).join('');
-  $('#evErr').hidden = !S.evErr;
-  $('#evErr').textContent = S.evErr || '';
+  const evMsg = S.evErr || (Sync.evOld ? '일정은 공유됐지만 종류·반복 정보는 서버에 저장되지 않았습니다. 새 supabase.sql을 Supabase SQL Editor에서 다시 실행하세요.' : '');
+  $('#evErr').hidden = !evMsg;
+  $('#evErr').textContent = evMsg;
   const n = up[0], nb = $('#nextEv');
   nb.hidden = !n;
   if (n) {
@@ -1756,49 +1873,104 @@ async function saveEvent(e) {
   }
 }
 let evEditing = null;
-function editEvent(id) {
+function evHolHint() {
+  const d = $('#evForm').elements.date.value, h = d ? holOf(d) : [];
+  $('#evHol').textContent = h.length ? '공휴일: ' + h.join(' · ') : '';
+}
+function editEvent(id, date, copyOf) {
   const e = id ? S.events.find(x => x.id === id) : null;
   evEditing = e ? e.id : null;
   const f = $('#evForm').elements;
-  $('#evDlgTitle').textContent = e ? '일정 고치기' : '새 일정';
+  $('#evDlgTitle').textContent = e ? '일정 고치기' : copyOf ? '일정 복제' : '새 일정';
+  $('#evKind').innerHTML = KINDS.map(([n]) => `<option>${n}</option>`).join('');
+  $('#evRepeat').hidden = !!e; f.repeat.value = ''; f.count.value = '4';
   $('#evSet').innerHTML = '<option value="">선택 안 함</option>' + [...S.sets].sort((a, b) => (b.updated || 0) - (a.updated || 0)).map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
   if (e) {
     const [d, t] = e.start.split('T');
     f.title.value = e.title; f.date.value = d; f.start.value = t; f.end.value = e.end || '';
-    f.place.value = e.place || ''; f.setId.value = e.setId || ''; f.memo.value = e.memo || '';
+    f.place.value = e.place || ''; f.setId.value = e.setId || ''; f.memo.value = e.memo || ''; f.kind.value = kindOf(e)[0];
+  } else if (copyOf) {
+    const [d, t] = copyOf.start.split('T'), n = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 7);
+    f.title.value = copyOf.title; f.date.value = date || ymd(n); f.start.value = t; f.end.value = copyOf.end || '';
+    f.place.value = copyOf.place || ''; f.setId.value = copyOf.setId || ''; f.memo.value = copyOf.memo || ''; f.kind.value = kindOf(copyOf)[0];
   } else {
     const last = [...S.events].sort((a, b) => evStart(b) - evStart(a))[0];
     f.title.value = '합주'; f.date.value = ymd(new Date());
     f.start.value = last ? last.start.split('T')[1] : '19:00'; f.end.value = last ? last.end || '' : '22:00';
-    f.place.value = last ? last.place || '' : ''; f.setId.value = ''; f.memo.value = '';
+    f.place.value = last ? last.place || '' : ''; f.setId.value = ''; f.memo.value = ''; f.kind.value = '합주';
+    if (date) f.date.value = date;
   }
+  evHolHint();
   $('#evDel').hidden = !e;
   $('#evDlg').showModal();
 }
-$('#newEvent').addEventListener('click', () => editEvent(null));
+$('#newEvent').addEventListener('click', () => editEvent(null, evView() === 'cal' && CAL.sel >= kstYmd() ? CAL.sel : null));
+$('#evForm').elements.date.addEventListener('input', evHolHint);
+$('#evView').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; S.cfg.evView = b.dataset.v; DB.put('kv', S.cfg, 'cfg'); renderEvents(); });
+$('#calPrev').addEventListener('click', () => calGo(0, -1));
+$('#calNext').addEventListener('click', () => calGo(0, 1));
+$('#calToday').addEventListener('click', () => { const t = kstYmd(); CAL.y = +t.slice(0, 4); CAL.m = +t.slice(5, 7); CAL.sel = t; renderCal(); });
+$('#calGrid').addEventListener('click', e => {
+  const c = e.target.closest('[data-d]'); if (!c) return;
+  const d = c.dataset.d, again = d === CAL.sel;
+  CAL.sel = d;
+  if (+d.slice(5, 7) !== CAL.m) { CAL.y = +d.slice(0, 4); CAL.m = +d.slice(5, 7); }
+  renderCal();
+  // 빈 날을 한 번 더 누르면 그 날로 새 일정
+  if (again && !S.events.some(x => x.start.startsWith(d))) editEvent(null, d);
+  else if (innerWidth < 700) $('#calDay').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+});
+{ // 달력을 옆으로 밀어 달 넘기기
+  let sx = null, sy = 0;
+  $('#calGrid').addEventListener('touchstart', e => { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
+  $('#calGrid').addEventListener('touchend', e => {
+    if (sx == null) return; const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy; sx = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { e.preventDefault(); calGo(0, dx < 0 ? 1 : -1); }
+  });
+}
 $('#evCancel').addEventListener('click', () => $('#evDlg').close());
 $('#evForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   const f = ev.target.elements;
   const old = evEditing && S.events.find(x => x.id === evEditing);
   const e = old || { id: uid(), synced: false };
-  Object.assign(e, { title: f.title.value.trim() || '합주', start: `${f.date.value}T${f.start.value}`, end: f.end.value, place: f.place.value.trim(), setId: f.setId.value, memo: f.memo.value.trim() });
-  if (!old) S.events.push(e);
+  const data = { title: f.title.value.trim() || '합주', kind: f.kind.value || '합주', start: `${f.date.value}T${f.start.value}`, end: f.end.value, place: f.place.value.trim(), setId: f.setId.value, memo: f.memo.value.trim() };
+  Object.assign(e, data);
+  const list = [e];
+  if (!old && f.repeat.value) {
+    // 반복 일정은 각각 따로 고칠 수 있는 일정으로 만들고, 같은 묶음(series)으로 표시한다
+    const n = Math.min(12, Math.max(2, +f.count.value || 4)), [y, mo, d] = f.date.value.split('-').map(Number);
+    e.series = uid();
+    for (let i = 1; i < n; i++) {
+      const dt = f.repeat.value === 'm1' ? new Date(y, mo - 1 + i, d) : new Date(y, mo - 1, d + i * (f.repeat.value === 'w2' ? 14 : 7));
+      if (f.repeat.value === 'm1' && dt.getDate() !== d) continue; // 31일처럼 없는 날은 건너뜀
+      list.push({ ...data, id: uid(), synced: false, series: e.series, start: `${ymd(dt)}T${f.start.value}` });
+    }
+  }
+  if (!old) S.events.push(...list);
   $('#evDlg').close();
+  CAL.sel = f.date.value; CAL.y = +CAL.sel.slice(0, 4); CAL.m = +CAL.sel.slice(5, 7);
   renderEvents();
-  await saveEvent(e);
-  toast(old ? '일정을 고쳤습니다' : '일정을 추가했습니다');
+  for (const x of list) await saveEvent(x);
+  if (Sync.evOld) renderEvents();
+  toast(old ? '일정을 고쳤습니다' : list.length > 1 ? `반복 일정 ${list.length}개를 추가했습니다` : '일정을 추가했습니다');
 });
 $('#evDel').addEventListener('click', async () => {
   const e = S.events.find(x => x.id === evEditing); if (!e) return;
   $('#evDlg').close();
   if (!(await ask(`${evStart(e).getMonth() + 1}월 ${evStart(e).getDate()}일 '${e.title}' 일정을 삭제할까요?`, '삭제'))) return;
-  if (e.synced && Sync.isOn()) { try { await Sync.deleteEvent(e.id); } catch (err) { toast(err.message); } }
-  S.events = S.events.filter(x => x !== e);
-  for (const r of rsvpsOf(e.id)) await DB.del('rsvps', r.eventId + '|' + r.name);
-  S.rsvps = S.rsvps.filter(r => r.eventId !== e.id);
-  await DB.del('events', e.id);
+  const rest = e.series ? S.events.filter(x => x !== e && x.series === e.series && x.start > e.start) : [];
+  const del = [e];
+  if (rest.length && await ask(`같이 만든 반복 일정 중 이후 ${rest.length}개도 함께 삭제할까요?`, `${rest.length}개 더 삭제`)) del.push(...rest);
+  for (const x of del) {
+    if (x.synced && Sync.isOn()) { try { await Sync.deleteEvent(x.id); } catch (err) { toast(err.message); } }
+    S.events = S.events.filter(y => y !== x);
+    for (const r of rsvpsOf(x.id)) await DB.del('rsvps', r.eventId + '|' + r.name);
+    S.rsvps = S.rsvps.filter(r => r.eventId !== x.id);
+    await DB.del('events', x.id);
+  }
   renderEvents();
+  if (del.length > 1) toast(`일정 ${del.length}개를 삭제했습니다`);
 });
 async function setRsvp(e, status) {
   const name = myName();
@@ -1842,12 +2014,15 @@ function downloadIcs(e) {
   toast('캘린더 파일을 받았습니다. 파일을 열면 캘린더에 추가됩니다 (2시간 전 알림 포함)', 4000);
 }
 $('#tab-events').addEventListener('click', e => {
+  const add = e.target.closest('[data-act=addon]');
+  if (add) return editEvent(null, add.dataset.d);
   const li = e.target.closest('.ev'); if (!li) return;
   const ev = S.events.find(x => x.id === li.dataset.id); if (!ev) return;
   const st = e.target.closest('[data-st]');
   if (st) return setRsvp(ev, st.dataset.st);
   const b = e.target.closest('[data-act]'); if (!b) return;
   if (b.dataset.act === 'edit') editEvent(ev.id);
+  else if (b.dataset.act === 'copy') editEvent(null, null, ev);
   else if (b.dataset.act === 'set') playSet(ev.setId, 0);
   else if (b.dataset.act === 'ics') downloadIcs(ev);
 });
@@ -1865,7 +2040,7 @@ async function pullEvents() {
       const ru = Date.parse(r.updated_at) || 0;
       const loc = S.events.find(x => x.id === r.id);
       if (!loc || ru > (loc.updated || 0)) {
-        const meta = { id: r.id, title: r.title, start: r.starts, end: r.ends || '', place: r.place || '', setId: r.set_id || '', memo: r.memo || '', updated: ru, synced: true };
+        const meta = { id: r.id, title: r.title, kind: r.kind || (loc && loc.kind) || '합주', series: r.series || (loc && loc.series) || '', start: r.starts, end: r.ends || '', place: r.place || '', setId: r.set_id || '', memo: r.memo || '', updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.events.push(meta);
         await DB.put('events', loc || meta);
       }

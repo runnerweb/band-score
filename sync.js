@@ -2,7 +2,7 @@
    연결하지 않으면 앱은 이 기기 안에서만 동작한다. */
 const Sync = (() => {
   'use strict';
-  let client = null, ch = null, cfg = null;
+  let client = null, ch = null, cfg = null, evOld = false;
   const st = { status: 'off', error: '', role: 'free', members: [] };
   const hooks = {};
   const BUCKET = 'scores';
@@ -193,10 +193,14 @@ const Sync = (() => {
   /* 합주 일정과 참석 여부 */
   async function pushEvent(e) {
     need();
-    ok(await client.from('events').upsert({
-      id: e.id, band: cfg.band, title: e.title, starts: e.start, ends: e.end || '', place: e.place || '',
+    const row = {
+      id: e.id, band: cfg.band, title: e.title, kind: e.kind || '합주', series: e.series || null, starts: e.start, ends: e.end || '', place: e.place || '',
       set_id: e.setId || null, memo: e.memo || '', updated_at: new Date(e.updated || Date.now()).toISOString(),
-    }));
+    };
+    let r = await client.from('events').upsert(row);
+    // 서버가 예전 구조(종류·반복 칸 없음)여도 일정은 저장되게 한다
+    if (r.error && /kind|series/.test(r.error.message || '')) { delete row.kind; delete row.series; r = await client.from('events').upsert(row); ok(r); send('lib', {}); evOld = true; return; }
+    ok(r);
     send('lib', {});
   }
   async function deleteEvent(id) {
@@ -235,5 +239,6 @@ const Sync = (() => {
     hooks, state: st, connect, disconnect, normUrl, normKey, setRole, send, isOn: on, name: () => cfg && cfg.name,
     pushSong, deleteSong, pushSet, deleteSet, pullAll, download, pushInk, pullInk,
     uploadAudio, downloadAudio, removeAudio, pushEvent, deleteEvent, setRsvp, pullEvents,
+    get evOld() { return evOld; },
   };
 })();

@@ -59,6 +59,8 @@ create table if not exists public.events (
   updated_at  timestamptz not null default now()
 );
 create index if not exists events_band_idx on public.events (band);
+alter table public.events add column if not exists kind text default '합주';
+alter table public.events add column if not exists series text;
 
 -- 3-3) 참석 여부 (멤버마다 한 줄)
 create table if not exists public.rsvps (

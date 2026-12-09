@@ -91,11 +91,27 @@
   </section>
 
   <section id="tab-events" class="view" hidden>
-    <div class="head"><h2>합주 일정</h2><button id="newEvent" class="btn primary">새 일정</button></div>
+    <div class="head"><h2>합주 일정</h2><div id="evView" class="seg evview" role="group" aria-label="보기 방식"><button data-v="cal">달력</button><button data-v="list">목록</button></div><button id="newEvent" class="btn primary">새 일정</button></div>
     <p id="evErr" class="msg err" hidden></p>
-    <ul id="evList" class="evlist"></ul>
-    <div id="evEmpty" class="empty small"><h2>예정된 합주가 없습니다</h2><p><b>새 일정</b>으로 날짜, 장소, 연습할 셋리스트를 등록하면 멤버들이 참석 여부를 표시할 수 있습니다.</p></div>
-    <details id="evPast" class="evpast" hidden><summary></summary><ul class="evlist"></ul></details>
+    <div id="evCal" class="evcal" hidden>
+      <div class="calhead">
+        <button id="calPrev" class="btn calnav" aria-label="이전 달">‹</button>
+        <h3 id="calTitle" aria-live="polite"></h3>
+        <button id="calNext" class="btn calnav" aria-label="다음 달">›</button>
+        <span class="grow"></span>
+        <button id="calToday" class="btn">오늘</button>
+      </div>
+      <div class="calgrid calwk" aria-hidden="true"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
+      <div id="calGrid" class="calgrid" role="grid"></div>
+      <div id="calKinds" class="calkinds"></div>
+      <div id="calDay" class="calday"></div>
+      <p class="mute calnote">한국 시간(KST) 기준입니다. 빨간 날은 관공서 공휴일·대체공휴일·선거일이며, <span id="calEst"></span></p>
+    </div>
+    <div id="evListWrap">
+      <ul id="evList" class="evlist"></ul>
+      <div id="evEmpty" class="empty small"><h2>예정된 합주가 없습니다</h2><p><b>새 일정</b>으로 날짜, 장소, 연습할 셋리스트를 등록하면 멤버들이 참석 여부를 표시할 수 있습니다.</p></div>
+      <details id="evPast" class="evpast" hidden><summary></summary><ul class="evlist"></ul></details>
+    </div>
   </section>
 
   <section id="tab-settings" class="view" hidden>
@@ -292,14 +308,21 @@
 <dialog id="evDlg">
   <form method="dialog" id="evForm">
     <h2 id="evDlgTitle">새 일정</h2>
-    <label>제목<input name="title" required></label>
     <div class="two">
-      <label>날짜<input name="date" type="date" required></label>
+      <label>제목<input name="title" required></label>
+      <label>종류<select name="kind" id="evKind"></select></label>
+    </div>
+    <div class="two">
+      <label>날짜<input name="date" type="date" required><small id="evHol" class="evhol"></small></label>
       <label>장소<input name="place" placeholder="예: 홍대 ○○합주실 B룸"></label>
     </div>
     <div class="two">
       <label>시작<input name="start" type="time" required></label>
       <label>끝<input name="end" type="time"></label>
+    </div>
+    <div id="evRepeat" class="two">
+      <label>반복<select name="repeat"><option value="">반복 안 함</option><option value="w1">매주</option><option value="w2">2주마다</option><option value="m1">매월 같은 날</option></select></label>
+      <label>횟수<select name="count"><option value="2">2회</option><option value="3">3회</option><option value="4" selected>4회</option><option value="5">5회</option><option value="6">6회</option><option value="7">7회</option><option value="8">8회</option><option value="9">9회</option><option value="10">10회</option><option value="11">11회</option><option value="12">12회</option></select></label>
     </div>
     <label>연습할 셋리스트<select name="setId" id="evSet"></select></label>
     <label>메모<textarea name="memo" rows="2" placeholder="예: 신곡 2곡 집중, 회비 1만원"></textarea></label>
