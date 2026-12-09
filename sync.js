@@ -73,6 +73,7 @@ const Sync = (() => {
         .on('broadcast', { event: 'ink' }, ({ payload }) => hooks.onInk && hooks.onInk(payload))
         .on('broadcast', { event: 'inkl' }, ({ payload }) => hooks.onInkLive && hooks.onInkLive(payload))
         .on('broadcast', { event: 'inkp' }, ({ payload }) => hooks.onInkPage && hooks.onInkPage(payload))
+        .on('broadcast', { event: 'marks' }, ({ payload }) => hooks.onMarks && hooks.onMarks(payload))
         .on('presence', { event: 'sync' }, () => {
           st.members = Object.values(ch.presenceState()).flat().map(m => ({ name: m.name, role: m.role }));
           emit();

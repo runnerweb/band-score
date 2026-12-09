@@ -116,7 +116,9 @@ async function saveSong(song, blob) {
   song.updated = Date.now();
   await DB.put('songs', song);
   if (Sync.isOn()) {
-    try { await Sync.pushSong(song, blob || (song.synced ? null : await DB.get('files', song.id))); song.synced = true; await DB.put('songs', song); }
+    // 구간(이름표)은 서버 저장을 기다리지 않고 바로 멤버에게 보낸다
+    if (song.synced) Sync.send('marks', { songId: song.id, marks: marksOf(song) });
+    try { await Sync.pushSong(song, blob || (song.synced ? null : await DB.get('files', song.id))); song.synced = true; song.srv = song.updated; await DB.put('songs', song); }
     catch (e) { toast('밴드에 올리지 못했습니다: ' + e.message, 4000); }
   }
 }
@@ -2052,9 +2054,10 @@ $('#pushAll').addEventListener('click', async () => {
   renderSongs(); renderSets();
 });
 
-let pulling = false;
+let pulling = false, pullAgain = false;
 async function pullLibrary(quiet) {
-  if (!Sync.isOn() || pulling) return;
+  if (!Sync.isOn()) return;
+  if (pulling) { pullAgain = true; return; } // 받는 중에 들어온 변경도 놓치지 않게
   pulling = true;
   try {
     const { songs, sets } = await Sync.pullAll();
@@ -2067,11 +2070,12 @@ async function pullLibrary(quiet) {
     for (const r of songs) {
       const ru = Date.parse(r.updated_at) || 0;
       const loc = songById(r.id);
-      if (!loc || ru > (loc.updated || 0)) {
-        const meta = { id: r.id, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), updated: ru, synced: true };
+      // 기기마다 시계가 달라 '내 기기 수정 시각'과 비교하면 멤버 변경을 놓칠 수 있다 → 서버 시각이 바뀌었으면 받는다
+      if (!loc || (loc.srv != null ? ru !== loc.srv : ru > (loc.updated || 0))) {
+        const meta = { id: r.id, srv: ru, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.songs.push(meta);
         await DB.put('songs', loc || meta);
-      } else if (!loc.synced) { loc.synced = true; await DB.put('songs', loc); }
+      } else if (!loc.synced || loc.srv == null) { loc.synced = true; loc.srv = ru; await DB.put('songs', loc); }
       if (!(await DB.get('files', r.id))) need.push(r);
     }
     for (const [i, r] of need.entries()) {
@@ -2097,6 +2101,7 @@ async function pullLibrary(quiet) {
     pulling = false;
     renderSongs(); renderSets(); renderEvents();
     if (V.open && V.song) { renderMarks(); renderAudio(); }
+    if (pullAgain) { pullAgain = false; setTimeout(() => pullLibrary(true), 50); }
   }
 }
 
@@ -2127,6 +2132,13 @@ Sync.hooks.onNav = async p => {
   if (V.song && V.song.id === p.songId && hasMark()) jumpToMark(p.mark, true);
 };
 Sync.hooks.onLib = debounce(() => pullLibrary(true), 800);
+Sync.hooks.onMarks = p => {
+  const s = p && songById(p.songId); if (!s || !Array.isArray(p.marks)) return;
+  if (mkDrag && mkDrag.on && V.song === s) return; // 내가 끄는 중이면 끝난 뒤 서버에서 맞춘다
+  s.marks = p.marks;
+  DB.put('songs', s);
+  if (V.open && V.song === s) { renderMarks(); renderAudio(); }
+};
 const pageBox = n => stage.querySelector(`.pg[data-p="${n}"]`);
 Sync.hooks.onInkLive = p => {
   if (!V.song || V.song.id !== p.songId || !Array.isArray(p.p)) return;
