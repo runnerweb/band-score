@@ -311,7 +311,6 @@ dialog .row-btns{margin-top:6px;padding-top:16px;border-top:1px solid var(--line
 .mpanel p,.mpanel .hint{font-size:12.5px;color:#9a9ca2;margin:0;line-height:1.45}
 .mk{position:absolute;left:0;right:0;height:0;border-top:2px dashed #e5383b88;pointer-events:none;transition:opacity .2s}
 .mk span{position:absolute;left:4px;top:0;transform:translateY(-50%);background:var(--red);color:#fff;font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:6px;white-space:nowrap;box-shadow:0 2px 8px #0005;letter-spacing:.01em}
-#viewer.hide-chrome .mk{opacity:0}
 .mk.hit{animation:mkhit 1.8s ease-out}
 @keyframes mkhit{0%,55%{opacity:1;border-top-color:var(--red);border-top-style:solid}100%{}}
 #stage.placing .pg{cursor:crosshair;outline:3px solid var(--red);outline-offset:2px}
@@ -581,7 +580,7 @@ body{overflow-x:hidden}
 
 /* 구간 이름표 끌어서 옮기기 */
 .mk span{pointer-events:auto;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-#stage.inking .mk span,#stage.placing .mk span,#viewer.hide-chrome .mk span{pointer-events:none}
+#stage.inking .mk span,#stage.placing .mk span{pointer-events:none}
 .mk.drag{z-index:5;transition:none}
 .mk.drag span{cursor:grabbing;transform:scale(1.12);box-shadow:0 6px 18px #000a;outline:2px solid #fff8}
 

@@ -1077,7 +1077,7 @@ function barAt(box, cx, cy) {
 let mkDrag = null;
 stage.addEventListener('pointerdown', e => {
   const sp = e.target.closest('.mk span');
-  if (!sp || V.inking || V.placing || LOCK || $('#viewer').classList.contains('hide-chrome')) return;
+  if (!sp || V.inking || V.placing || LOCK) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   const t = sp.parentElement, box = t.closest('.pg'), r = box.getBoundingClientRect();
   mkDrag = { id: e.pointerId, t, sp, box, sx: e.clientX, sy: e.clientY, on: false,
