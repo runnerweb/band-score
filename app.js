@@ -1783,7 +1783,7 @@ function renderSync() {
   $('#vRole').hidden = !on;
   for (const b of $$('#vRole button')) b.classList.toggle('on', b.dataset.role === st.role);
   const leader = st.members.find(m => m.role === 'lead');
-  $('#vLeader').textContent = on ? (st.role === 'lead' ? '내가 넘기면 모두 따라옵니다' : leader ? `리더: ${leader.name}` : '리더 없음') : '';
+  $('#vLeader').textContent = on ? (st.role === 'lead' ? '내가 리더 · 모두 따라옴' : leader ? `리더: ${leader.name}` : '리더 없음') : '';
   setLock(on && st.role !== 'lead' && leader ? leader.name : null);
 }
 
