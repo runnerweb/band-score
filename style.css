@@ -601,3 +601,25 @@ body{overflow-x:hidden}
 .mk i{left:0}
 .mk.drag span{box-shadow:none;outline:none;filter:drop-shadow(0 .3em .8em #000b) drop-shadow(0 0 .08em #fff)}
 @keyframes mkpress{to{background:#b3141c;filter:drop-shadow(0 0 .3em #e5383bcc)}}
+
+/* 가사 카드 */
+.lypanel{width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - var(--vtop-h,112px) - 30px);padding:12px 14px 14px;gap:10px}
+.lyhead{display:flex;align-items:center;gap:8px}
+.lyhead b{font-size:15px;font-weight:800;flex:1}
+.lysize{flex:none}
+.lysize button{min-width:40px;font-weight:700}
+#lyVal{min-width:44px;font-variant-numeric:tabular-nums}
+#viewer .lyhead .vbtn{min-height:30px;padding:0 12px}
+.lyview{flex:1;min-height:60px;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;
+  font-size:var(--ly-fs,18px);line-height:1.55;color:#f2f2f4;padding:4px 2px 8px;user-select:text;-webkit-user-select:text}
+.lyview .lysec{display:block;font-weight:800;color:#ff8a8f;font-size:.82em;letter-spacing:.02em;margin-top:.6em}
+.lyview .lysec:first-child{margin-top:0}
+.lyview.empty{font-size:13px;color:#9a9ca2;white-space:normal}
+.lyform{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
+.lyform[hidden]{display:none}
+.lyform textarea{flex:1;min-height:min(46dvh,420px);resize:none;background:#ffffff0b;border:1px solid #ffffff22;color:#fff;border-radius:12px;padding:10px 12px;font:inherit;font-size:16px;line-height:1.5}
+.lyform .row-btns .vbtn{flex:1}
+body.locked #lyEdit{display:none}
+
+/* 가사 버튼 아이콘 (마이크) */
+#vLyrics{--i:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.8%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Crect x=%229%22 y=%223%22 width=%226%22 height=%2211%22 rx=%223%22/%3E%3Cpath d=%22M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7%22/%3E%3C/g%3E%3C/svg%3E")}

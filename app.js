@@ -117,7 +117,7 @@ async function saveSong(song, blob) {
   await DB.put('songs', song);
   if (Sync.isOn()) {
     // 구간(이름표)은 서버 저장을 기다리지 않고 바로 멤버에게 보낸다
-    if (song.synced) Sync.send('marks', { songId: song.id, marks: marksOf(song) });
+    if (song.synced) Sync.send('marks', { songId: song.id, marks: marksOf(song), lyrics: song.lyrics || '' });
     try { await Sync.pushSong(song, blob || (song.synced ? null : await DB.get('files', song.id))); song.synced = true; song.srv = song.updated; await DB.put('songs', song); }
     catch (e) { toast('밴드에 올리지 못했습니다: ' + e.message, 4000); }
   }
@@ -337,7 +337,7 @@ async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = 
   }
   mSetBpm(+song.bpm || M.bpm);
   await render();
-  renderAudio();
+  renderAudio(); renderLyrics();
   if (!$('#audioPanel').hidden && song.audio) audioLoad(song);
   showChrome(true);
   if (!remote) navOut();
@@ -358,7 +358,7 @@ function closeViewer() {
   mStop();
   stopPlacing();
   audioReset();
-  $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true;
+  $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = $('#lyPanel').hidden = true;
   $('#viewer').hidden = true;
   document.body.style.overflow = '';
   stage.innerHTML = '';
@@ -467,6 +467,7 @@ function updateChrome() {
   $('#vMetro').classList.toggle('on', !$('#metro').hidden);
   $('#vMarks').classList.toggle('on', !$('#marksPanel').hidden || V.placing);
   $('#vAudio').classList.toggle('on', !$('#audioPanel').hidden);
+  $('#vLyrics').classList.toggle('on', !$('#lyPanel').hidden);
   $('#viewer').style.setProperty('--vtop-h', $('.vtop').offsetHeight + 'px');
   curChip();
 }
@@ -554,7 +555,7 @@ addEventListener('keydown', e => {
   else if (e.key === 'Escape') {
     if (V.placing) stopPlacing();
     else if (V.inking) setInking(false);
-    else if (!$('#metro').hidden || !$('#marksPanel').hidden || !$('#audioPanel').hidden) { $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; updateChrome(); renderAudio(); }
+    else if (!$('#metro').hidden || !$('#marksPanel').hidden || !$('#audioPanel').hidden || !$('#lyPanel').hidden) { $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = $('#lyPanel').hidden = true; updateChrome(); renderAudio(); }
     else $('#vBack').click();
   }
 });
@@ -564,7 +565,7 @@ let chromeT;
 function showChrome(autoHide) {
   $('#viewer').classList.remove('hide-chrome');
   clearTimeout(chromeT);
-  if (autoHide) chromeT = setTimeout(() => { if (!V.inking && !V.placing && $('#metro').hidden && $('#marksPanel').hidden && $('#audioPanel').hidden) $('#viewer').classList.add('hide-chrome'); }, 3500);
+  if (autoHide) chromeT = setTimeout(() => { if (!V.inking && !V.placing && $('#metro').hidden && $('#marksPanel').hidden && $('#audioPanel').hidden && $('#lyPanel').hidden) $('#viewer').classList.add('hide-chrome'); }, 3500);
 }
 function toggleChrome() {
   const hidden = $('#viewer').classList.toggle('hide-chrome');
@@ -631,7 +632,7 @@ function setInking(on) {
   document.body.classList.toggle('inking', on);
   $('#inkBar').hidden = !on;
   if (on) {
-    stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; showChrome(false);
+    stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = $('#lyPanel').hidden = true; showChrome(false);
     if (!V.zoomHint) { V.zoomHint = true; toast('두 손가락으로 벌리면 확대, 끌면 이동합니다', 3500); }
   } else {
     showChrome(true);
@@ -1225,7 +1226,7 @@ async function saveMark(label) {
 $('#vMarks').addEventListener('click', () => {
   if (V.placing) { V.moveId = null; return stopPlacing(); }
   const p = $('#marksPanel'); p.hidden = !p.hidden;
-  if (!p.hidden) { if (V.inking) setInking(false); $('#metro').hidden = $('#audioPanel').hidden = true; renderAudio(); fadeMore($('#mkList')); }
+  if (!p.hidden) { if (V.inking) setInking(false); $('#metro').hidden = $('#audioPanel').hidden = $('#lyPanel').hidden = true; renderAudio(); fadeMore($('#mkList')); }
   showChrome(p.hidden); updateChrome();
 });
 $('#mkAdd').addEventListener('click', () => {
@@ -1609,7 +1610,7 @@ async function addAudio(file) {
 for (const id of ['#aFile', '#aFile2']) $(id).addEventListener('change', e => { addAudio(e.target.files[0]); e.target.value = ''; });
 $('#vAudio').addEventListener('click', async () => {
   const p = $('#audioPanel'); p.hidden = !p.hidden;
-  if (!p.hidden) { if (V.inking) setInking(false); stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = true; }
+  if (!p.hidden) { if (V.inking) setInking(false); stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#lyPanel').hidden = true; }
   showChrome(p.hidden); updateChrome(); renderAudio();
   if (!p.hidden && V.song && V.song.audio) audioLoad(V.song);
 });
@@ -1875,6 +1876,56 @@ async function pullEvents() {
   }
 }
 
+/* ---------- 가사 ---------- */
+const LY_MIN = 12, LY_MAX = 48, LY_DEF = 18;
+const lyFs = () => Math.min(LY_MAX, Math.max(LY_MIN, +S.cfg.lyFs || LY_DEF));
+function setLyFs(v) {
+  S.cfg.lyFs = Math.min(LY_MAX, Math.max(LY_MIN, Math.round(v)));
+  DB.put('kv', S.cfg, 'cfg');
+  renderLyrics();
+}
+function renderLyrics() {
+  const s = V.song;
+  $('#lyPanel').style.setProperty('--ly-fs', lyFs() + 'px');
+  $('#lyVal').textContent = lyFs();
+  $('#lyDown').disabled = lyFs() <= LY_MIN; $('#lyUp').disabled = lyFs() >= LY_MAX;
+  const text = (s && s.lyrics) || '';
+  const v = $('#lyView');
+  v.classList.toggle('empty', !text.trim());
+  // [Verse] 처럼 대괄호로 적은 줄은 구간 제목으로 보여준다
+  v.innerHTML = text.trim()
+    ? text.split('\n').map(l => /^\s*\[[^\]]{1,40}\]\s*$/.test(l) ? `<span class="lysec">${esc(l.trim().slice(1, -1))}</span>` : esc(l) + '\n').join('')
+    : (LOCK ? '아직 가사가 없습니다.' : '아직 가사가 없습니다. [입력]을 눌러 가사를 붙여넣으세요. 밴드에 연결되어 있으면 멤버 모두에게 보입니다.');
+  $('#lyEdit').textContent = text.trim() ? '수정' : '입력';
+}
+function lyEditing(on) {
+  if (on && (LOCK || !V.song)) return;
+  $('#lyForm').hidden = !on; $('#lyView').hidden = on; $('#lyEdit').hidden = on;
+  if (on) { $('#lyText').value = V.song.lyrics || ''; $('#lyText').focus(); }
+}
+$('#vLyrics').addEventListener('click', () => {
+  const p = $('#lyPanel'); p.hidden = !p.hidden;
+  if (!p.hidden) { if (V.inking) setInking(false); stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; renderAudio(); lyEditing(false); renderLyrics(); }
+  else lyEditing(false);
+  showChrome(p.hidden); updateChrome();
+});
+$('#lyDown').addEventListener('click', () => setLyFs(lyFs() - 2));
+$('#lyUp').addEventListener('click', () => setLyFs(lyFs() + 2));
+$('#lyVal').addEventListener('click', () => setLyFs(LY_DEF));
+$('#lyEdit').addEventListener('click', () => lyEditing(true));
+$('#lyCancel').addEventListener('click', () => lyEditing(false));
+$('#lyForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const s = V.song; if (!s || LOCK) return;
+  const t = $('#lyText').value.replace(/\r\n?/g, '\n').replace(/\s+$/, '').slice(0, 20000);
+  lyEditing(false);
+  if (t === (s.lyrics || '')) return;
+  s.lyrics = t;
+  renderLyrics();
+  await saveSong(s);
+  toast(Sync.isOn() ? '가사를 저장하고 멤버와 공유했습니다' : '가사를 저장했습니다');
+});
+
 /* ---------- 메트로놈 ---------- */
 const M = { gen: 0, ctx: null, on: false, bpm: 120, beats: 4, beat: 0, next: 0, timer: 0, countIn: false, taps: [] };
 function mSetBpm(b) {
@@ -1921,7 +1972,7 @@ function mStop() {
 }
 $('#vMetro').addEventListener('click', () => {
   const m = $('#metro'); m.hidden = !m.hidden;
-  if (!m.hidden) { if (V.inking) setInking(false); $('#marksPanel').hidden = $('#audioPanel').hidden = true; renderAudio(); }
+  if (!m.hidden) { if (V.inking) setInking(false); $('#marksPanel').hidden = $('#audioPanel').hidden = $('#lyPanel').hidden = true; renderAudio(); }
   showChrome(m.hidden); updateChrome();
 });
 $('#mStart').addEventListener('click', () => (M.timer ? mStop() : mStart(false)));
@@ -1993,7 +2044,7 @@ function setLock(who) {
   if (V.inking) setInking(false);
   if (!AU.paused) AU.pause();
   if (M.on || M.timer) mStop();
-  if (V.open) { $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; updateChrome(); renderAudio(); }
+  if (V.open) { $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; lyEditing(false); updateChrome(); renderAudio(); }
 }
 for (const t of ['keydown', 'keyup', 'keypress']) addEventListener(t, e => { if (LOCK) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchmove', 'touchend', 'wheel', 'contextmenu', 'dragstart', 'drop'])
@@ -2001,6 +2052,7 @@ for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseu
     if (!LOCK) return;
     const el = e.target && e.target.closest ? e.target : null;
     if (el && V.open && (el.closest('#stage') || el.closest('#lockZoom'))) return; // 확대·이동만 허용
+    if (el && V.open && (el.closest('#vLyrics') || el.closest('#lyPanel'))) return; // 가사 보기·글씨 크기는 잠금 중에도 (입력은 막음)
     if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation();
   }, { capture: true, passive: false });
 Sync.hooks.onStatus = renderSync;
@@ -2072,7 +2124,7 @@ async function pullLibrary(quiet) {
       const loc = songById(r.id);
       // 기기마다 시계가 달라 '내 기기 수정 시각'과 비교하면 멤버 변경을 놓칠 수 있다 → 서버 시각이 바뀌었으면 받는다
       if (!loc || (loc.srv != null ? ru !== loc.srv : ru > (loc.updated || 0))) {
-        const meta = { id: r.id, srv: ru, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), updated: ru, synced: true };
+        const meta = { id: r.id, srv: ru, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), lyrics: typeof r.lyrics === 'string' ? r.lyrics : (loc && loc.lyrics) || '', updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.songs.push(meta);
         await DB.put('songs', loc || meta);
       } else if (!loc.synced || loc.srv == null) { loc.synced = true; loc.srv = ru; await DB.put('songs', loc); }
@@ -2100,7 +2152,7 @@ async function pullLibrary(quiet) {
   } finally {
     pulling = false;
     renderSongs(); renderSets(); renderEvents();
-    if (V.open && V.song) { renderMarks(); renderAudio(); }
+    if (V.open && V.song) { renderMarks(); renderAudio(); renderLyrics(); }
     if (pullAgain) { pullAgain = false; setTimeout(() => pullLibrary(true), 50); }
   }
 }
@@ -2136,8 +2188,9 @@ Sync.hooks.onMarks = p => {
   const s = p && songById(p.songId); if (!s || !Array.isArray(p.marks)) return;
   if (mkDrag && mkDrag.on && V.song === s) return; // 내가 끄는 중이면 끝난 뒤 서버에서 맞춘다
   s.marks = p.marks;
+  if (typeof p.lyrics === 'string' && !(V.song === s && !$('#lyForm').hidden)) s.lyrics = p.lyrics;
   DB.put('songs', s);
-  if (V.open && V.song === s) { renderMarks(); renderAudio(); }
+  if (V.open && V.song === s) { renderMarks(); renderAudio(); renderLyrics(); }
 };
 const pageBox = n => stage.querySelector(`.pg[data-p="${n}"]`);
 Sync.hooks.onInkLive = p => {

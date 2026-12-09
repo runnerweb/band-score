@@ -145,6 +145,7 @@
       <button id="vInk" class="vbtn">필기</button>
       <button id="vMarks" class="vbtn">구간</button>
       <button id="vAudio" class="vbtn">음원</button>
+      <button id="vLyrics" class="vbtn">가사</button>
       <button id="vMetro" class="vbtn">메트로놈</button>
       <button id="vFull" class="vbtn">전체화면</button>
       <div class="seg zoomctl vzoom" role="group" aria-label="악보 확대"><button id="vzOut" aria-label="축소">−</button><button id="vzVal" aria-label="확대 배율 (누르면 200%와 원래 크기 전환)">100%</button><button id="vzIn" aria-label="확대">+</button></div>
@@ -209,6 +210,18 @@
       </div>
     </div>
   </div>
+  <div id="lyPanel" class="metro lypanel" hidden>
+    <div class="lyhead">
+      <b>가사</b>
+      <div class="seg lysize" role="group" aria-label="가사 글씨 크기"><button id="lyDown" type="button" aria-label="글씨 작게">가−</button><button id="lyVal" type="button" aria-label="글씨 크기 (누르면 기본 크기)">18</button><button id="lyUp" type="button" aria-label="글씨 크게">가+</button></div>
+      <button id="lyEdit" class="vbtn" type="button">입력</button>
+    </div>
+    <div id="lyView" class="lyview"></div>
+    <form id="lyForm" class="lyform" hidden>
+      <textarea id="lyText" placeholder="가사를 붙여넣거나 입력하세요.&#10;[Verse] [Chorus]처럼 대괄호로 적은 줄은 구간 제목으로 굵게 보입니다." aria-label="가사 입력"></textarea>
+      <div class="row-btns"><button class="vbtn" type="button" id="lyCancel">취소</button><button class="vbtn primary" type="submit">저장</button></div>
+    </form>
+  </div>
   <button id="aMini" class="amini" hidden aria-label="음원 일시정지">❚❚</button>
   <div id="ytWrap" class="ytwrap" hidden><div class="ytgrip" id="ytGrip" title="끌어서 옮기기 · 두 번 탭하면 원래 자리"><i></i><button id="ytSize" type="button" aria-label="유튜브 창 크게">⤢</button></div><div class="ytvid"><div id="ytPlayer"></div></div></div>
   <div id="metro" class="metro" hidden>
@@ -236,7 +249,7 @@
 </div>
 
 <div id="dropZone" hidden><div>PDF를 여기에 놓으세요</div></div>
-<div id="lockOv" class="lockov" hidden aria-live="polite"><div class="lockbadge"><span><b id="lockWho"></b>님이 리더입니다</span><small>리더가 풀 때까지 화면이 리더를 따라갑니다. 확대와 이동만 할 수 있습니다.</small><div id="lockZoom" class="seg zoomctl lockzoom" role="group" aria-label="확대"><button id="lzOut" aria-label="축소">−</button><button id="lzVal" aria-label="확대 배율 (누르면 원래대로)">100%</button><button id="lzIn" aria-label="확대">+</button></div></div></div>
+<div id="lockOv" class="lockov" hidden aria-live="polite"><div class="lockbadge"><span><b id="lockWho"></b>님이 리더입니다</span><small>리더가 풀 때까지 화면이 리더를 따라갑니다. 확대·이동과 가사 보기만 할 수 있습니다.</small><div id="lockZoom" class="seg zoomctl lockzoom" role="group" aria-label="확대"><button id="lzOut" aria-label="축소">−</button><button id="lzVal" aria-label="확대 배율 (누르면 원래대로)">100%</button><button id="lzIn" aria-label="확대">+</button></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <dialog id="songDlg">

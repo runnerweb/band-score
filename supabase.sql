@@ -43,6 +43,9 @@ create table if not exists public.annotations (
 -- 3-1) 연습 음원 정보 (파일은 저장소의 scores/밴드코드/audio/ 아래)
 alter table public.songs add column if not exists audio jsonb;
 
+-- 3-1-1) 가사
+alter table public.songs add column if not exists lyrics text;
+
 -- 3-2) 합주 일정
 create table if not exists public.events (
   id          text primary key,

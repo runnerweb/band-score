@@ -135,16 +135,18 @@ const Sync = (() => {
     const row = {
       id: song.id, band: cfg.band, title: song.title, artist: song.artist || '', key: song.key || '',
       bpm: song.bpm ? Number(song.bpm) : null, memo: song.memo || '', pages: song.pages || null, marks: song.marks || [],
-      audio: song.audio && !song.audio.local ? song.audio : null, updated_at: new Date(song.updated || Date.now()).toISOString(),
+      audio: song.audio && !song.audio.local ? song.audio : null, lyrics: song.lyrics || '', updated_at: new Date(song.updated || Date.now()).toISOString(),
     };
     let r = await client.from('songs').upsert(row);
-    if (r.error && /audio/.test(r.error.message || '')) {
-      // 서버가 예전 구조(음원 칸 없음)면 음원 정보만 빼고 저장한 뒤 알려준다
-      delete row.audio;
-      r = await client.from('songs').upsert(row);
+    const missing = [];
+    // 서버가 예전 구조(음원·가사 칸 없음)면 그 칸만 빼고 저장한 뒤 알려준다
+    for (const [col, name] of [['lyrics', '가사'], ['audio', '음원 정보']]) {
+      if (r.error && new RegExp(col).test(r.error.message || '')) { delete row[col]; missing.push(name); r = await client.from('songs').upsert(row); }
+    }
+    if (missing.length) {
       ok(r);
       send('lib', {});
-      throw new Error('악보는 공유됐지만 음원 정보는 저장하지 못했습니다. 새 supabase.sql을 SQL Editor에서 다시 실행하세요.');
+      throw new Error(`악보는 공유됐지만 ${missing.join('·')}는 서버에 저장하지 못했습니다. 새 supabase.sql을 Supabase SQL Editor에서 다시 실행하세요.`);
     }
     ok(r);
     send('lib', {});
