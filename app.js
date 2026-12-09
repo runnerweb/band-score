@@ -988,7 +988,7 @@ function curChip() {
   const ms = sortedMarks(); if (!ms.length) return;
   let cur = null;
   if (V.mode === 'width') {
-    const line = stage.scrollTop + ($('#viewer').classList.contains('hide-chrome') ? 24 : $('.vtop').offsetHeight + 16) + 4;
+    const line = stage.scrollTop + ($('#viewer').classList.contains('hide-chrome') ? 24 + ($('#vChips').hidden ? 0 : $('#vChips').offsetHeight + 6) : $('.vtop').offsetHeight + 16) + 4;
     for (const m of ms) { const b = stage.children[m.page - 1]; if (b && b.offsetTop + m.y * b.offsetHeight <= line) cur = m; }
   } else {
     const last = V.page + V.spread - 1;
@@ -1010,7 +1010,7 @@ async function jumpToMark(id, remote = false, fromAudio = false) {
   } else {
     const b = stage.children[m.page - 1];
     if (b) {
-      const off = $('#viewer').classList.contains('hide-chrome') ? 24 : $('.vtop').offsetHeight + 16;
+      const off = $('#viewer').classList.contains('hide-chrome') ? 24 + ($('#vChips').hidden ? 0 : $('#vChips').offsetHeight + 6) : $('.vtop').offsetHeight + 16;
       V.page = m.page;
       stage.scrollTo({ top: Math.max(0, b.offsetTop + m.y * b.offsetHeight - off - 30), behavior: 'smooth' });
     }
