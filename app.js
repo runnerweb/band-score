@@ -1877,7 +1877,7 @@ async function pullEvents() {
 }
 
 /* ---------- 가사 ---------- */
-const LY_MIN = 12, LY_MAX = 48, LY_DEF = 18;
+const LY_MIN = 12, LY_MAX = 72, LY_DEF = 24;
 const lyFs = () => Math.min(LY_MAX, Math.max(LY_MIN, +S.cfg.lyFs || LY_DEF));
 function setLyFs(v) {
   S.cfg.lyFs = Math.min(LY_MAX, Math.max(LY_MIN, Math.round(v)));
@@ -1897,6 +1897,7 @@ function renderLyrics() {
     ? text.split('\n').map(l => /^\s*\[[^\]]{1,40}\]\s*$/.test(l) ? `<span class="lysec">${esc(l.trim().slice(1, -1))}</span>` : esc(l) + '\n').join('')
     : (LOCK ? '아직 가사가 없습니다.' : '아직 가사가 없습니다. [입력]을 눌러 가사를 붙여넣으세요. 밴드에 연결되어 있으면 멤버 모두에게 보입니다.');
   $('#lyEdit').textContent = text.trim() ? '수정' : '입력';
+  $('#lyTitle').textContent = s ? s.title + (s.artist ? ' · ' + s.artist : '') : '가사';
 }
 function lyEditing(on) {
   if (on && (LOCK || !V.song)) return;
@@ -1911,6 +1912,22 @@ $('#vLyrics').addEventListener('click', () => {
 });
 $('#lyDown').addEventListener('click', () => setLyFs(lyFs() - 2));
 $('#lyUp').addEventListener('click', () => setLyFs(lyFs() + 2));
+$('#lyClose').addEventListener('click', () => { lyEditing(false); $('#lyPanel').hidden = true; showChrome(true); updateChrome(); });
+/* 두 손가락으로 벌리거나 오므려도 글씨 크기가 바뀐다 */
+{
+  let pz = null;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  for (const el of [$('#lyView'), $('#lyText')]) {
+    el.addEventListener('touchstart', e => { if (e.touches.length === 2) { pz = { d: dist(e.touches), fs: lyFs() }; e.preventDefault(); } }, { passive: false });
+    el.addEventListener('touchmove', e => {
+      if (!pz || e.touches.length !== 2) return;
+      e.preventDefault();
+      const v = Math.round(pz.fs * dist(e.touches) / pz.d);
+      if (v !== lyFs()) { S.cfg.lyFs = Math.min(LY_MAX, Math.max(LY_MIN, v)); renderLyrics(); }
+    }, { passive: false });
+    el.addEventListener('touchend', e => { if (pz && e.touches.length < 2) { pz = null; DB.put('kv', S.cfg, 'cfg'); } });
+  }
+}
 $('#lyVal').addEventListener('click', () => setLyFs(LY_DEF));
 $('#lyEdit').addEventListener('click', () => lyEditing(true));
 $('#lyCancel').addEventListener('click', () => lyEditing(false));

@@ -623,3 +623,19 @@ body.locked #lyEdit{display:none}
 
 /* 가사 버튼 아이콘 (마이크) */
 #vLyrics{--i:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cg fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.8%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Crect x=%229%22 y=%223%22 width=%226%22 height=%2211%22 rx=%223%22/%3E%3Cpath d=%22M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7%22/%3E%3C/g%3E%3C/svg%3E")}
+
+/* 가사: 전체 화면 */
+.lypanel{position:fixed;inset:0;z-index:40;width:auto;max-height:none;display:flex;flex-direction:column;gap:12px;margin:0;border-radius:0;border:0;
+  background:#0d0e10;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+  padding:calc(10px + var(--safe-t)) max(16px,var(--safe-r)) calc(14px + var(--safe-b)) max(16px,var(--safe-l))}
+.lypanel[hidden]{display:none}
+.lyhead{display:flex;align-items:center;gap:10px;max-width:960px;width:100%;margin:0 auto}
+.lyhead b{flex:1;min-width:0;font-size:17px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#viewer .lyhead .vbtn,.lyhead .vbtn{min-height:40px;padding:0 14px;font-size:14px}
+.lysize button{min-width:48px;min-height:40px;font-size:15px;touch-action:manipulation}
+#lyVal{min-width:52px}
+.lyview{max-width:960px;width:100%;margin:0 auto;padding:6px 4px 40px;touch-action:pan-y;font-size:var(--ly-fs,24px)}
+.lyview.empty{font-size:var(--ly-fs,24px);color:#9a9ca2}
+.lyform{max-width:960px;width:100%;margin:0 auto}
+.lyform textarea{min-height:0;font-size:max(16px,var(--ly-fs,24px))}
+body.locked .lypanel{padding-bottom:calc(150px + var(--safe-b))}

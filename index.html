@@ -210,9 +210,10 @@
       </div>
     </div>
   </div>
-  <div id="lyPanel" class="metro lypanel" hidden>
+  <div id="lyPanel" class="lypanel" hidden role="dialog" aria-label="가사">
     <div class="lyhead">
-      <b>가사</b>
+      <button id="lyClose" class="vbtn" type="button" aria-label="가사 닫기">✕ 닫기</button>
+      <b id="lyTitle">가사</b>
       <div class="seg lysize" role="group" aria-label="가사 글씨 크기"><button id="lyDown" type="button" aria-label="글씨 작게">가−</button><button id="lyVal" type="button" aria-label="글씨 크기 (누르면 기본 크기)">18</button><button id="lyUp" type="button" aria-label="글씨 크게">가+</button></div>
       <button id="lyEdit" class="vbtn" type="button">입력</button>
     </div>
