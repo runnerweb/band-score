@@ -1041,14 +1041,55 @@ function barAt(box, cx, cy) {
   } catch (_) {}
   return pos;
 }
-async function moveMark(id, pos) {
+/* 악보 위 구간 이름표를 끌어서 아무 곳으로나 옮긴다 (다른 쪽으로도 가능) */
+let mkDrag = null;
+stage.addEventListener('pointerdown', e => {
+  const sp = e.target.closest('.mk span');
+  if (!sp || V.inking || V.placing || LOCK || $('#viewer').classList.contains('hide-chrome')) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const t = sp.parentElement, box = t.closest('.pg'), r = box.getBoundingClientRect();
+  mkDrag = { id: e.pointerId, t, sp, box, sx: e.clientX, sy: e.clientY, on: false,
+    ox: e.clientX - (r.left + parseFloat(t.style.left) / 100 * r.width),
+    oy: e.clientY - (r.top + parseFloat(t.style.top) / 100 * r.height) };
+  try { sp.setPointerCapture(e.pointerId); } catch (_) {}
+});
+function mkDragPos(e, d = mkDrag) {
+  const under = document.elementsFromPoint(e.clientX, e.clientY).map(el => el.closest && el.closest('.pg')).find(Boolean);
+  const box = under || d.box, r = box.getBoundingClientRect();
+  const cl = v => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
+  return { box, page: +box.dataset.p, x: cl((e.clientX - d.ox - r.left) / r.width), y: cl((e.clientY - d.oy - r.top) / r.height) };
+}
+stage.addEventListener('pointermove', e => {
+  const d = mkDrag; if (!d || e.pointerId !== d.id) return;
+  if (!d.on) {
+    if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
+    d.on = true; tp = null; d.t.classList.add('drag');
+    const i = d.t.querySelector('i'); if (i) i.remove();
+  }
+  e.preventDefault();
+  const q = mkDragPos(e);
+  if (q.box !== d.t.parentElement) q.box.append(d.t);
+  d.t.style.left = (q.x * 100) + '%'; d.t.style.top = (q.y * 100) + '%';
+});
+const mkDragEnd = e => {
+  const d = mkDrag; if (!d || e.pointerId !== d.id) return;
+  mkDrag = null;
+  if (!d.on) return; // 그냥 탭: 평소처럼 (화면 탭 동작)
+  d.t.classList.remove('drag'); tp = null;
+  if (e.type === 'pointercancel') return renderMarks();
+  const q = mkDragPos(e, d);
+  moveMark(d.t.dataset.mk, { page: q.page, x: q.x, y: q.y }, '구간 표시를 옮겼습니다');
+};
+stage.addEventListener('pointerup', mkDragEnd);
+stage.addEventListener('pointercancel', mkDragEnd);
+async function moveMark(id, pos, msg) {
   V.moveId = null;
   const s = V.song; if (!s) return;
   s.marks = marksOf(s).map(m => (m.id === id ? { ...m, page: pos.page, x: pos.x, y: pos.y, h: pos.h || null } : m));
   renderMarks();
   const t = stage.querySelector(`.mk[data-mk="${CSS.escape(id)}"]`);
   if (t) t.classList.add('hit');
-  toast(pos.snap ? '마디선에 맞춰 옮겼습니다' : '탭한 위치로 옮겼습니다');
+  toast(msg || (pos.snap ? '마디선에 맞춰 옮겼습니다' : '탭한 위치로 옮겼습니다'));
   await saveSong(s);
 }
 function startPlacing() {

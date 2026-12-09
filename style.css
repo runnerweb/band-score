@@ -578,3 +578,9 @@ body{overflow-x:hidden}
 .pickbar .chk{font-size:14px;font-weight:700;color:var(--ink);cursor:pointer}
 .pickbar .chk input{width:20px;height:20px}
 .pickbar .mute{font-size:13px}
+
+/* 구간 이름표 끌어서 옮기기 */
+.mk span{pointer-events:auto;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#stage.inking .mk span,#stage.placing .mk span,#viewer.hide-chrome .mk span{pointer-events:none}
+.mk.drag{z-index:5;transition:none}
+.mk.drag span{cursor:grabbing;transform:scale(1.12);box-shadow:0 6px 18px #000a;outline:2px solid #fff8}
