@@ -595,3 +595,10 @@ body{overflow-x:hidden}
 .mk i{width:max(2px,.28cqw);left:max(-1px,-.14cqw)}
 .mk.drag span{transform:none;box-shadow:0 .4em 1.2em #000a;outline:max(1.5px,.18cqw) solid #fff}
 @keyframes mkpress{to{background:#b3141c;box-shadow:0 0 0 max(3px,.35cqw) #e5383b66}}
+
+/* 구간 이름표 모양: 말풍선 알약 (오른쪽·왼쪽 위는 둥글게, 왼쪽 아래 꼬리가 구간 시작점을 가리킨다) */
+.mk span{left:0;bottom:.55em;border-radius:999px 999px 999px 0;padding:.22em .85em .22em .7em;box-shadow:none;filter:drop-shadow(0 .12em .35em #0006)}
+.mk span::after{content:"";position:absolute;left:0;top:calc(100% - 1px);width:.75em;height:calc(.55em + 1px);background:inherit;clip-path:polygon(0 0,100% 0,0 100%)}
+.mk i{left:0}
+.mk.drag span{box-shadow:none;outline:none;filter:drop-shadow(0 .3em .8em #000b) drop-shadow(0 0 .08em #fff)}
+@keyframes mkpress{to{background:#b3141c;filter:drop-shadow(0 0 .3em #e5383bcc)}}
