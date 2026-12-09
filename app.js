@@ -1082,6 +1082,43 @@ const mkDragEnd = e => {
 };
 stage.addEventListener('pointerup', mkDragEnd);
 stage.addEventListener('pointercancel', mkDragEnd);
+/* 꾹 누르기: 이름표 → 삭제, 악보 → 그 자리(마디선)에 구간 추가 */
+let lp = null;
+const lpStop = () => { if (lp) { clearTimeout(lp.timer); if (lp.sp) lp.sp.classList.remove('press'); lp = null; } };
+stage.addEventListener('pointerdown', e => {
+  lpStop();
+  if (V.inking || V.placing || LOCK || !V.song || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (G.pts.size > 1) return;
+  const sp = e.target.closest('.mk span');
+  const box = e.target.closest('.pg'); if (!sp && !box) return;
+  const x = e.clientX, y = e.clientY;
+  lp = { id: e.pointerId, x, y, sp };
+  if (sp) sp.classList.add('press');
+  lp.timer = setTimeout(async () => {
+    const L = lp; lp = null; if (!L) return;
+    if (L.sp) L.sp.classList.remove('press');
+    if (mkDrag && mkDrag.on) return;
+    tp = null; mkDrag = null;
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) {}
+    if (L.sp) {
+      const id = L.sp.parentElement.dataset.mk, m = marksOf(V.song).find(q => q.id === id); if (!m) return;
+      if (!await ask(`'${m.label}' 구간을 삭제할까요?`, '삭제')) return;
+      const s = V.song; s.marks = marksOf(s).filter(q => q.id !== id);
+      renderMarks(); toast(`'${m.label}' 구간을 삭제했습니다`);
+      await saveSong(s);
+    } else {
+      const b = document.elementsFromPoint(x, y).map(el => el.closest && el.closest('.pg')).find(Boolean) || box;
+      openMarkDlg(null, barAt(b, x, y));
+    }
+  }, 550);
+});
+stage.addEventListener('pointermove', e => {
+  if (lp && e.pointerId === lp.id && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpStop();
+  else if (lp && e.pointerId !== lp.id) lpStop();
+});
+for (const t of ['pointerup', 'pointercancel']) stage.addEventListener(t, e => { if (lp && e.pointerId === lp.id) lpStop(); });
+stage.addEventListener('scroll', lpStop, { passive: true });
+stage.addEventListener('contextmenu', e => e.preventDefault());
 async function moveMark(id, pos, msg) {
   V.moveId = null;
   const s = V.song; if (!s) return;

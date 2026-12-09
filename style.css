@@ -584,3 +584,8 @@ body{overflow-x:hidden}
 #stage.inking .mk span,#stage.placing .mk span,#viewer.hide-chrome .mk span{pointer-events:none}
 .mk.drag{z-index:5;transition:none}
 .mk.drag span{cursor:grabbing;transform:scale(1.12);box-shadow:0 6px 18px #000a;outline:2px solid #fff8}
+
+/* 꾹 누르는 중 표시 */
+.mk span.press{animation:mkpress .55s linear forwards}
+@keyframes mkpress{to{transform:scale(1.15);background:#b3141c;box-shadow:0 0 0 4px #e5383b55}}
+.pg{-webkit-touch-callout:none}
