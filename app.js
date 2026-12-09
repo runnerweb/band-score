@@ -918,7 +918,8 @@ stage.addEventListener('pointermove', e => {
   G.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (!G.g) {
     // 평소 보기에서 확대된 상태: 손가락 하나(또는 마우스)로 끌면 이동, 탭은 그대로 페이지 넘김
-    if (!V.inking && !LOCK && V.zoom > 1 && G.pts.size === 1 && (e.pointerType !== 'mouse' || e.buttons & 1)) {
+    // 구간 이름표를 끄는 중이면 악보는 그대로 둔다
+    if (!V.inking && !LOCK && V.zoom > 1 && G.pts.size === 1 && !(mkDrag && mkDrag.id === e.pointerId) && (e.pointerType !== 'mouse' || e.buttons & 1)) {
       const dx = e.clientX - last.x, dy = e.clientY - last.y;
       stage.scrollLeft -= dx; stage.scrollTop -= dy;
       if (Math.abs(dx) + Math.abs(dy) > 0) G.moved = true;
