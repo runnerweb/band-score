@@ -638,4 +638,19 @@ body.locked #lyEdit{display:none}
 .lyview.empty{font-size:var(--ly-fs,24px);color:#9a9ca2}
 .lyform{max-width:960px;width:100%;margin:0 auto}
 .lyform textarea{min-height:0;font-size:max(16px,var(--ly-fs,24px))}
-body.locked .lypanel{padding-bottom:calc(150px + var(--safe-b))}
+body.locked .lypanel:not(.small){padding-bottom:calc(150px + var(--safe-b))}
+
+/* 가사: 작은 창 (악보 위에 떠 있고 제목줄을 끌어 옮긴다) */
+.lypanel.small{inset:auto;left:auto;top:auto;right:max(12px,var(--safe-r));bottom:calc(14px + var(--safe-b));width:min(420px,calc(100vw - 24px));height:min(46dvh,520px);
+  border-radius:18px;border:1px solid #ffffff22;background:#141518f2;box-shadow:0 24px 60px -12px #000;padding:8px 10px 10px;gap:8px;
+  backdrop-filter:saturate(1.3) blur(18px);-webkit-backdrop-filter:saturate(1.3) blur(18px)}
+.lypanel.small.moved{right:auto;bottom:auto}
+.lypanel.small .lyhead{gap:6px}
+.lypanel.small .lyt{display:none}
+.lypanel.small .lyhead b{font-size:14px;cursor:grab;touch-action:none;padding:8px 0;user-select:none;-webkit-user-select:none}
+.lypanel.small.dragging .lyhead b{cursor:grabbing}
+#viewer .lypanel.small .lyhead .vbtn,.lypanel.small .lyhead .vbtn{min-height:32px;padding:0 10px;font-size:13px}
+.lypanel.small .lysize button{min-width:36px;min-height:32px;font-size:13px}
+.lypanel.small #lyVal{min-width:38px}
+.lypanel.small .lyview{padding:2px 4px 16px}
+.lypanel.small .lyform textarea{font-size:16px}

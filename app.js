@@ -604,7 +604,7 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- 필기 ---------- */
 /* 빠른 탭: 손가락으로 선을 긋자마자 버튼을 누르면 브라우저가 click을 빠뜨리는 경우가 있어,
    악보 화면의 버튼은 손을 뗄 때(pointerup) 바로 누른 것으로 처리한다. 뒤따라오는 진짜 click은 한 번 무시한다. */
-const FAST = '#inkBar, #lockZoom, .vtop, #audioPanel, #marksPanel'; // 터치로 끈 직후 click이 빠지는 경우를 막는다
+const FAST = '#inkBar, #lockZoom, .vtop, #audioPanel, #marksPanel, #lyPanel'; // 터치로 끈 직후 click이 빠지는 경우를 막는다
 let fastDown = null, fastSkip = 0;
 addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') return;
@@ -1906,13 +1906,56 @@ function lyEditing(on) {
 }
 $('#vLyrics').addEventListener('click', () => {
   const p = $('#lyPanel'); p.hidden = !p.hidden;
-  if (!p.hidden) { if (V.inking) setInking(false); stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; renderAudio(); lyEditing(false); renderLyrics(); }
+  if (!p.hidden) { if (V.inking) setInking(false); stopPlacing(); $('#metro').hidden = $('#marksPanel').hidden = $('#audioPanel').hidden = true; renderAudio(); lyEditing(false); renderLyrics(); placeLy(); }
   else lyEditing(false);
   showChrome(p.hidden); updateChrome();
 });
 $('#lyDown').addEventListener('click', () => setLyFs(lyFs() - 2));
 $('#lyUp').addEventListener('click', () => setLyFs(lyFs() + 2));
 $('#lyClose').addEventListener('click', () => { lyEditing(false); $('#lyPanel').hidden = true; showChrome(true); updateChrome(); });
+/* 가사 창 크기: 전체 화면 ↔ 작은 창 (기기마다 기억) */
+function placeLy() {
+  const p = $('#lyPanel'), small = !!S.cfg.lySmall;
+  p.classList.toggle('small', small);
+  $('#lySize').textContent = small ? '크게' : '작게';
+  $('#lySize').setAttribute('aria-label', small ? '가사 전체 화면' : '가사 창 작게');
+  const pos = small && S.cfg.lyPos;
+  p.classList.toggle('moved', !!pos);
+  if (!pos || p.hidden) { if (!pos) p.style.left = p.style.top = ''; return; }
+  const mx = Math.max(0, innerWidth - p.offsetWidth - 12), my = Math.max(0, innerHeight - p.offsetHeight - 12);
+  p.style.left = Math.round(6 + pos.x * (mx - 6)) + 'px'; p.style.top = Math.round(6 + pos.y * (my - 6)) + 'px';
+}
+$('#lySize').addEventListener('click', () => { S.cfg.lySmall = !S.cfg.lySmall; DB.put('kv', S.cfg, 'cfg'); placeLy(); });
+addEventListener('resize', debounce(placeLy, 120));
+{
+  const p = $('#lyPanel'), g = $('#lyTitle');
+  let d = null, lastTap = 0;
+  g.addEventListener('pointerdown', e => {
+    if (!S.cfg.lySmall) return;
+    e.preventDefault();
+    const r = p.getBoundingClientRect();
+    d = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, sx: e.clientX, sy: e.clientY, moved: false };
+    try { g.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  g.addEventListener('pointermove', e => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return;
+    d.moved = true; p.classList.add('dragging', 'moved');
+    const mx = Math.max(6, innerWidth - p.offsetWidth - 12), my = Math.max(6, innerHeight - p.offsetHeight - 12);
+    const x = Math.min(mx, Math.max(6, e.clientX - d.dx)), y = Math.min(my, Math.max(6, e.clientY - d.dy));
+    p.style.left = x + 'px'; p.style.top = y + 'px';
+    d.pos = { x: mx > 6 ? (x - 6) / (mx - 6) : 0, y: my > 6 ? (y - 6) / (my - 6) : 0 };
+  });
+  const end = e => {
+    if (!d || e.pointerId !== d.id) return;
+    p.classList.remove('dragging');
+    if (d.moved && d.pos) { S.cfg.lyPos = d.pos; DB.put('kv', S.cfg, 'cfg'); }
+    else if (Date.now() - lastTap < 350) { delete S.cfg.lyPos; DB.put('kv', S.cfg, 'cfg'); placeLy(); toast('가사 창을 원래 자리로 돌렸습니다'); }
+    else lastTap = Date.now();
+    d = null;
+  };
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+}
 /* 두 손가락으로 벌리거나 오므려도 글씨 크기가 바뀐다 */
 {
   let pz = null;
