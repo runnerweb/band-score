@@ -15,7 +15,7 @@ const DB = (() => {
         const d = r.result;
         for (const s of STORES) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, KEYPATH[s] ? { keyPath: KEYPATH[s] } : undefined);
       };
-      r.onsuccess = () => { const d = r.result; d.onversionchange = () => d.close(); res(d); };
+      r.onsuccess = () => { const d = r.result; d.onversionchange = () => { d.close(); dbp = null; }; res(d); }; // 닫힌 연결을 계속 쓰지 않게
       r.onerror = () => rej(r.error);
       r.onblocked = () => console.warn('예전 버전 탭이 열려 있어 저장소 업그레이드를 기다리는 중');
     }).catch(err => {
