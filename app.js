@@ -233,26 +233,49 @@ $('#setSongs').addEventListener('click', async e => {
 });
 $('#setAdd').addEventListener('click', () => pickSongs());
 
-function renderPick() {
+const pickSel = new Set(); // 검색으로 가려진 곡도 선택이 유지되게 따로 기억한다
+const pickShown = () => {
   const q = $('#pickQ').value.trim().toLowerCase();
-  const checked = new Set($$('#pickList input:checked').map(i => i.value));
-  $('#pickList').innerHTML = S.songs
-    .filter(s => !q || `${s.title} ${s.artist}`.toLowerCase().includes(q))
-    .sort((a, b) => a.title.localeCompare(b.title, 'ko'))
-    .map(s => `<li><label><input type="checkbox" value="${esc(s.id)}" ${checked.has(s.id) ? 'checked' : ''}><span>${esc(s.title)}${s.artist ? ` <span class="mute">· ${esc(s.artist)}</span>` : ''}</span></label></li>`).join('')
-    || '<li class="mute" style="padding:12px 4px">먼저 곡 탭에서 PDF를 추가하세요.</li>';
+  return S.songs.filter(s => !q || `${s.title} ${s.artist}`.toLowerCase().includes(q)).sort((a, b) => a.title.localeCompare(b.title, 'ko'));
+};
+function pickStatus() {
+  const shown = pickShown(), n = shown.filter(s => pickSel.has(s.id)).length;
+  const all = $('#pickAll');
+  all.checked = !!shown.length && n === shown.length;
+  all.indeterminate = n > 0 && n < shown.length;
+  all.disabled = !shown.length;
+  $('#pickAllTxt').textContent = $('#pickQ').value.trim() ? `검색된 ${shown.length}곡 전체 선택` : '전체 선택';
+  $('#pickCount').textContent = pickSel.size ? `${pickSel.size}곡 선택됨` : '';
+  $('#pickOk').textContent = pickSel.size ? `${pickSel.size}곡 추가` : '추가';
+}
+function renderPick() {
+  $('#pickList').innerHTML = pickShown()
+    .map(s => `<li><label><input type="checkbox" value="${esc(s.id)}" ${pickSel.has(s.id) ? 'checked' : ''}><span>${esc(s.title)}${s.artist ? ` <span class="mute">· ${esc(s.artist)}</span>` : ''}</span></label></li>`).join('')
+    || `<li class="mute" style="padding:12px 4px">${S.songs.length ? '검색 결과가 없습니다.' : '먼저 곡 탭에서 PDF를 추가하세요.'}</li>`;
+  pickStatus();
 }
 function pickSongs() {
   $('#pickQ').value = '';
-  $('#pickList').innerHTML = '';
+  pickSel.clear();
   renderPick();
   $('#pickDlg').showModal();
 }
 $('#pickQ').addEventListener('input', renderPick);
+$('#pickList').addEventListener('change', e => {
+  const i = e.target.closest('input[type=checkbox]'); if (!i) return;
+  if (i.checked) pickSel.add(i.value); else pickSel.delete(i.value);
+  pickStatus();
+});
+$('#pickAll').addEventListener('change', e => {
+  for (const s of pickShown()) { if (e.target.checked) pickSel.add(s.id); else pickSel.delete(s.id); }
+  renderPick();
+});
 $('#pickDlg').addEventListener('close', async () => {
   if ($('#pickDlg').returnValue !== 'ok') return;
   const s = setById(S.openSetId); if (!s) return;
-  const ids = $$('#pickList input:checked').map(i => i.value);
+  // 곡 탭 순서(이름순)대로 추가
+  const ids = [...S.songs].sort((a, b) => a.title.localeCompare(b.title, 'ko')).map(x => x.id).filter(id => pickSel.has(id));
+  pickSel.clear();
   s.songIds.push(...ids);
   renderSets(); await saveSet(s);
   if (ids.length) toast(`${ids.length}곡을 추가했습니다`);
@@ -649,8 +672,12 @@ function drawInk(box) {
   const ctx = cv.getContext('2d');
   ctx.clearRect(0, 0, cv.width, cv.height);
   const p = +box.dataset.p;
-  for (const layer of ['band', 'me']) for (const s of V.ink[layer][p] || []) {
-    const pts = s.p; if (!pts || pts.length < 2) continue;
+  for (const layer of ['band', 'me']) for (const s of V.ink[layer][p] || []) paintStroke(ctx, cv, s);
+  if (live.size) drawLive(ctx, cv, p);
+}
+function paintStroke(ctx, cv, s) {
+  {
+    const pts = s.p; if (!pts || pts.length < 2) return;
     ctx.save();
     ctx.globalAlpha = s.k === 'hl' ? 0.35 : 1;
     ctx.strokeStyle = ctx.fillStyle = s.c;
@@ -671,17 +698,45 @@ function drawInk(box) {
 }
 function redrawInk() { for (const b of stage.children) if (b.classList.contains('pg')) drawInk(b); }
 
-const pendingInk = new Set();
+const pendingInk = new Map(); // page → 실시간으로 이미 보냈는지
 const flushInk = debounce(() => {
   if (!V.song || !Sync.isOn()) return pendingInk.clear();
   const id = V.song.id;
-  for (const p of pendingInk) Sync.pushInk(id, +p, V.ink.band[p] || []).catch(e => toast('필기 공유 실패: ' + e.message));
+  for (const [p, sent] of pendingInk) Sync.pushInk(id, +p, V.ink.band[p] || [], !sent).catch(e => toast('필기 공유 실패: ' + e.message));
   pendingInk.clear();
 }, 700);
-function saveInk(page, layer = V.layer) {
+const INK_LIVE_MAX = 200 * 1024; // 실시간 메시지 한도(256KB)보다 작게
+function saveInk(page, layer = V.layer, sid = null) {
   if (!V.song) return;
   DB.put('ink', V.ink[layer], inkKey(layer));
-  if (layer === 'band') { pendingInk.add(page); flushInk(); }
+  if (layer !== 'band') return;
+  let sent = false;
+  if (Sync.isOn()) {
+    const strokes = V.ink.band[page] || [];
+    if (JSON.stringify(strokes).length < INK_LIVE_MAX) { Sync.send('inkp', { songId: V.song.id, page, strokes, sid }); sent = true; }
+  }
+  pendingInk.set(page, (pendingInk.get(page) ?? true) && sent);
+  flushInk();
+}
+
+/* 실시간 필기: 긋는 중인 선을 0.1초마다 멤버에게 보낸다 */
+const live = new Map(); // sid → { page, s, t } 다른 멤버가 긋는 중인 선
+let liveOut = null, liveT = 0, liveTimer = 0;
+function liveSend(force) {
+  clearTimeout(liveTimer); liveTimer = 0;
+  if (!liveOut || !Sync.isOn() || !V.song) return;
+  const now = Date.now();
+  if (!force && now - liveT < 100) { liveTimer = setTimeout(() => liveSend(true), 100 - (now - liveT)); return; }
+  liveT = now;
+  const { sid, page, s } = liveOut;
+  if (s.p.length > 6000) return; // 아주 긴 선은 펜을 뗄 때 한 번에 보낸다
+  Sync.send('inkl', { songId: V.song.id, page, sid, k: s.k, c: s.c, w: s.w, p: s.p });
+}
+function drawLive(ctx, cv, page) {
+  for (const [sid, l] of live) {
+    if (Date.now() - l.t > 6000) { live.delete(sid); continue; }
+    if (l.page === page) paintStroke(ctx, cv, l.s);
+  }
 }
 
 function bindInk(box) {
@@ -712,7 +767,12 @@ function bindInk(box) {
     const prevStrokes = clone(strokesOf(V.layer, page));
     cur = { id: e.pointerId, prev: prevStrokes };
     const layer = V.layer, mine = cur;
-    inkAbort = () => { if (cur !== mine) return; V.ink[layer][page] = mine.prev; cur = null; drawInk(box); };
+    inkAbort = () => {
+      if (cur !== mine) return;
+      V.ink[layer][page] = mine.prev; cur = null; inkNow = null;
+      if (liveOut) { clearTimeout(liveTimer); liveOut = null; if (Sync.isOn() && V.song) Sync.send('inkp', { songId: V.song.id, page, strokes: mine.prev, sid: mine.sid }); }
+      drawInk(box);
+    };
     if (V.tool === 'eraser') { cur.erase = true; erase(pos(e)); drawInk(box); return; }
     // 두께는 지금 화면에 보이는 크기 기준(px)으로 정한다: 폰처럼 악보가 작게 보여도 단계 차이가 분명하고, 확대하면 더 가늘게 쓸 수 있다
     const shownW = cv.getBoundingClientRect().width || 1;
@@ -720,6 +780,8 @@ function bindInk(box) {
     cur.s = { k: V.tool, c: V.color, w: Math.round(px / shownW * 1e5) / 1e5, p: pos(e) };
     strokesOf(V.layer, page).push(cur.s);
     cur.changed = true;
+    if (V.layer === 'band') { cur.sid = uid(); liveOut = { sid: cur.sid, page, s: cur.s }; liveT = 0; liveSend(true); }
+    inkNow = { page, layer: V.layer, s: cur.s };
     drawInk(box);
   });
   cv.addEventListener('pointermove', e => {
@@ -727,11 +789,13 @@ function bindInk(box) {
     e.preventDefault();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     for (const ev of (evs.length ? evs : [e])) { const pt = pos(ev); if (cur.erase) erase(pt); else cur.s.p.push(...pt); }
+    if (cur.sid) liveSend();
     drawInk(box);
   });
   const end = e => {
     if (!cur || e.pointerId !== cur.id) return;
-    if (cur.changed) { V.undo.push({ layer: V.layer, page, prev: cur.prev }); if (V.undo.length > 60) V.undo.shift(); saveInk(page); }
+    clearTimeout(liveTimer); liveOut = null; inkNow = null;
+    if (cur.changed) { V.undo.push({ layer: V.layer, page, prev: cur.prev }); if (V.undo.length > 60) V.undo.shift(); saveInk(page, V.layer, cur.sid || null); }
     cur = null; inkAbort = () => {};
   };
   cv.addEventListener('pointerup', end);
@@ -742,6 +806,7 @@ function bindInk(box) {
    필기 좌표는 페이지 크기에 대한 비율로 저장되므로 확대해도 그대로 맞는다.
    두 손가락: 벌리면 확대, 끌면 이동. 펜을 쓰는 중이면 손가락 하나로도 이동. "이동" 도구, Ctrl+휠도 된다. */
 let inkAbort = () => {};
+let inkNow = null; // 내가 지금 긋고 있는 선 (멤버 필기가 들어와도 지워지지 않게)
 const ZMIN = 1, ZMAX = 4;
 function updateZoomUi() {
   const t = Math.round(V.zoom * 100) + '%';
@@ -1944,6 +2009,21 @@ Sync.hooks.onNav = async p => {
   if (V.song && V.song.id === p.songId && hasMark()) jumpToMark(p.mark, true);
 };
 Sync.hooks.onLib = debounce(() => pullLibrary(true), 800);
+const pageBox = n => stage.querySelector(`.pg[data-p="${n}"]`);
+Sync.hooks.onInkLive = p => {
+  if (!V.song || V.song.id !== p.songId || !Array.isArray(p.p)) return;
+  live.set(p.sid, { page: p.page, s: { k: p.k, c: p.c, w: p.w, p: p.p }, t: Date.now() });
+  const b = pageBox(p.page); if (b) drawInk(b);
+};
+Sync.hooks.onInkPage = p => {
+  if (!V.song || V.song.id !== p.songId || !Array.isArray(p.strokes)) return;
+  const strokes = p.strokes.slice();
+  if (inkNow && inkNow.layer === 'band' && inkNow.page === p.page) strokes.push(inkNow.s); // 내가 긋는 중인 선은 살린다
+  V.ink.band[p.page] = strokes;
+  if (p.sid) live.delete(p.sid);
+  DB.put('ink', V.ink.band, V.song.id + '|band');
+  const b = pageBox(p.page); if (b) drawInk(b);
+};
 Sync.hooks.onInk = async p => {
   if (!V.song || V.song.id !== p.songId) return;
   try {

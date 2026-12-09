@@ -572,3 +572,9 @@ body{overflow-x:hidden}
 /* 리더 상태: 제목 줄 오른쪽의 작은 표시 (메뉴 줄 높이를 늘리지 않게) */
 .vlead{flex:none;white-space:nowrap;font-size:12px;font-weight:700;color:#c9c8c3;padding:4px 10px;border-radius:99px;background:#ffffff0b;border:1px solid #ffffff14;max-width:40vw;overflow:hidden;text-overflow:ellipsis}
 .vlead:empty{display:none}
+
+/* 셋리스트에 곡 추가: 전체 선택 */
+.pickbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 2px -4px}
+.pickbar .chk{font-size:14px;font-weight:700;color:var(--ink);cursor:pointer}
+.pickbar .chk input{width:20px;height:20px}
+.pickbar .mute{font-size:13px}

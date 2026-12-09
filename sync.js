@@ -71,6 +71,8 @@ const Sync = (() => {
         .on('broadcast', { event: 'hello' }, ({ payload }) => hooks.onHello && hooks.onHello(payload))
         .on('broadcast', { event: 'lib' }, () => hooks.onLib && hooks.onLib())
         .on('broadcast', { event: 'ink' }, ({ payload }) => hooks.onInk && hooks.onInk(payload))
+        .on('broadcast', { event: 'inkl' }, ({ payload }) => hooks.onInkLive && hooks.onInkLive(payload))
+        .on('broadcast', { event: 'inkp' }, ({ payload }) => hooks.onInkPage && hooks.onInkPage(payload))
         .on('presence', { event: 'sync' }, () => {
           st.members = Object.values(ch.presenceState()).flat().map(m => ({ name: m.name, role: m.role }));
           emit();
@@ -214,12 +216,12 @@ const Sync = (() => {
     return { events: ok(a), rsvps: ok(b) };
   }
 
-  async function pushInk(songId, page, strokes) {
+  async function pushInk(songId, page, strokes, notify = true) {
     need();
     ok(await client.from('annotations').upsert({
       band: cfg.band, song_id: songId, page, strokes, updated_by: cfg.name, updated_at: new Date().toISOString(),
     }, { onConflict: 'band,song_id,page' }));
-    send('ink', { songId, page });
+    if (notify) send('ink', { songId, page }); // 실시간으로 이미 보낸 쪽은 다시 알리지 않는다
   }
   async function pullInk(songId) {
     need();
