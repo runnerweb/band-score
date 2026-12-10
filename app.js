@@ -35,7 +35,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v59'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v60'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -2504,29 +2504,33 @@ function renderSync() {
     ? st.members.map(m => `<li class="${m.role === 'lead' ? 'lead' : ''}">${esc(m.name)}${m.role === 'lead' ? ' · 리더' : ''}</li>`).join('')
     : `<li class="mute">${on ? '나 혼자 접속 중' : '연결되지 않음'}</li>`;
   $('#vRole').hidden = !on;
-  for (const b of $$('#vRole button')) b.classList.toggle('on', b.dataset.role === st.role);
+  const lb = $('#vRole [data-role=lead]'), fol = followOn();
+  lb.classList.toggle('on', st.role === 'lead'); lb.setAttribute('aria-pressed', st.role === 'lead');
+  const fb = $('#vFollow');
+  fb.classList.toggle('on', fol); fb.setAttribute('aria-pressed', fol);
+  fb.querySelector('.fst').textContent = fol ? '켬' : '끔';
   const leader = st.members.find(m => m.role === 'lead');
-  $('#vLeader').textContent = on ? (st.role === 'lead' ? '내가 리더 · 모두 따라옴' : leader ? `리더: ${leader.name}` : '리더 없음') : '';
-  setLock(on && st.role !== 'lead' && leader ? leader.name : null);
+  $('#vLeader').textContent = on ? (st.role === 'lead' ? '내가 리더 · 따라가기 켠 멤버가 따라옴' : leader ? `리더: ${leader.name}${fol ? '' : ' · 따라가기 끔'}` : '리더 없음') : '';
+  setLock(on && st.role === 'follow' && leader ? leader.name : null);
 }
 
 /* 리더 잠금: 다른 멤버가 리더면 리더가 풀 때까지 이 기기는 아무 조작도 못 하고 리더 화면만 따라간다.
    리더 기기의 연결이 끊기면(앱 종료, 오프라인) 접속자 목록에서 빠지면서 자동으로 풀린다. */
-let LOCK = null;
+let LOCK = null, quietUnlock = false;
 function setLock(who) {
   const was = LOCK; LOCK = who;
   $('#lockOv').hidden = !who;
   document.body.classList.toggle('locked', !!who);
   stage.classList.toggle('locked', !!who);
   if (!who) {
-    if (was) {
+    if (was && !quietUnlock) {
       toast('리더가 풀려서 다시 자유롭게 쓸 수 있습니다');
     }
+    quietUnlock = false;
     return;
   }
   updateZoomUi();
   $('#lockWho').textContent = who;
-  if (Sync.state.role !== 'follow') Sync.setRole('follow').catch(() => {});
   if (was) return;
   for (const d of $$('dialog[open]')) d.close();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -2542,6 +2546,7 @@ for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseu
     if (!LOCK) return;
     const el = e.target && e.target.closest ? e.target : null;
     if (el && V.open && (el.closest('#stage') || el.closest('#lockZoom'))) return; // 확대·이동만 허용
+    if (el && el.closest('#lockOff')) return; // 잠금 중에도 따라가기는 끌 수 있게
     if (el && V.open && (el.closest('#vLyrics') || el.closest('#lyPanel'))) return; // 가사 보기·글씨 크기는 잠금 중에도 (입력은 막음)
     if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation();
   }, { capture: true, passive: false });
@@ -2561,7 +2566,7 @@ async function connect() {
       toast('입력한 주소/키 형식을 자동으로 바로잡았습니다', 3500);
     }
     await Sync.connect(S.cfg);
-    await Sync.setRole(S.cfg.role || 'follow');
+    await Sync.setRole(baseRole());
     await pullLibrary(true);
   } catch (e) { console.warn(e); }
 }
@@ -2665,16 +2670,32 @@ const navOut = debounce(() => {
   Sync.send('nav', { songId: V.song.id, page: V.page, setId: V.set ? V.set.id : null, idx: V.idx, mark: V.navMark });
   V.navMark = null;
 }, 120);
+/* 따라가기 켬/끔 (기기마다 기억). 끄면 리더가 있어도 잠기지 않고 리더 화면을 따라가지 않는다 */
+function followOn() { return S.cfg.follow !== undefined ? S.cfg.follow !== false : S.cfg.role !== 'free'; }
+function baseRole() { return followOn() ? 'follow' : 'free'; }
+async function setFollow(on) {
+  S.cfg.follow = !!on; S.cfg.role = undefined; DB.put('kv', S.cfg, 'cfg');
+  if (Sync.state.role !== 'lead') {
+    if (!on && LOCK) quietUnlock = true;
+    await Sync.setRole(baseRole()).catch(() => {});
+    if (on) Sync.send('hello', {}); // 리더가 지금 화면을 다시 보내 준다
+  }
+  renderSync();
+  toast(on ? '따라가기를 켰습니다. 리더가 넘기는 대로 화면이 따라갑니다' : '따라가기를 껐습니다. 리더와 상관없이 혼자 봅니다');
+}
 $('#vRole').addEventListener('click', async e => {
-  const b = e.target.closest('[data-role]'); if (!b) return;
-  const role = b.dataset.role;
-  await Sync.setRole(role);
-  S.cfg.role = role === 'lead' ? 'follow' : role; DB.put('kv', S.cfg, 'cfg');
-  if (role === 'lead') { Sync.send('lead', {}); navOut(); toast('리더가 되었습니다. 내가 넘기는 페이지를 모두가 따라옵니다'); }
-  if (role === 'follow') Sync.send('hello', {});
+  if (e.target.closest('#vFollow')) return setFollow(!followOn());
+  const b = e.target.closest('[data-role=lead]'); if (!b) return;
+  if (Sync.state.role === 'lead') { // 다시 누르면 리더 그만두기
+    await Sync.setRole(baseRole()).catch(() => {}); renderSync();
+    return toast('리더를 그만두었습니다');
+  }
+  await Sync.setRole('lead'); renderSync();
+  Sync.send('lead', {}); navOut(); toast('리더가 되었습니다. 따라가기를 켠 멤버는 내가 넘기는 페이지를 따라옵니다');
 });
+$('#lockOff').addEventListener('click', () => setFollow(false));
 Sync.hooks.onLead = p => {
-  if (Sync.state.role === 'lead') { Sync.setRole('follow').catch(() => {}); toast(`${p.from}님이 리더가 되었습니다`); }
+  if (Sync.state.role === 'lead') { Sync.setRole(baseRole()).then(renderSync, () => {}); toast(`${p.from}님이 리더가 되었습니다`); }
 };
 Sync.hooks.onHello = () => { if (Sync.state.role === 'lead') navOut(); };
 Sync.hooks.onNav = async p => {

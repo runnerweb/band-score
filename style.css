@@ -804,3 +804,13 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 .head{flex-wrap:wrap;row-gap:10px}
 .head h2{white-space:nowrap}
 @media (max-width:480px){.head:has(.evview) h2{flex-basis:100%}}
+
+/* 따라가기 켬/끔 스위치 */
+#vRole .fbtn{display:inline-flex;align-items:center;gap:8px}
+#vRole .fbtn .sw{position:relative;width:30px;height:18px;border-radius:9px;background:#3a3c42;flex:none;transition:background .15s}
+#vRole .fbtn .sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#f3f1ec;transition:transform .15s}
+#vRole .fbtn.on .sw{background:#e5383b}
+#vRole .fbtn.on .sw::after{transform:translateX(12px)}
+#vRole .fbtn .fst{font-size:12px;opacity:.75;min-width:1.2em}
+#vRole .fbtn.on{background:transparent;color:var(--ink)}
+.lockbadge #lockOff{grid-column:1/-1;justify-self:start;margin-top:8px;pointer-events:auto;min-height:38px;font-size:14px}
