@@ -110,7 +110,8 @@ main{max-width:920px;margin:0 auto;padding:28px max(20px,var(--safe-r)) calc(56p
 .bar h2{margin:0}
 .head{display:flex;align-items:center;gap:12px;margin-bottom:18px;min-height:46px}
 .head h2{margin:0;font-size:30px;flex:1}
-.head h2 .count{font-size:15px;font-weight:700;color:var(--mute);margin-left:8px;letter-spacing:0;font-variant-numeric:tabular-nums}
+.head h2 .count{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 8px;margin-left:10px;border-radius:999px;background:#26282d;border:1px solid var(--line-2);color:var(--ink);font-size:14px;font-weight:800;letter-spacing:0;line-height:1;font-variant-numeric:tabular-nums;vertical-align:middle;position:relative;top:-3px}
+.head h2 .count[hidden]{display:none}
 .head .eyebrow{display:block;font-size:12px;font-weight:700;color:var(--red);letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
 .grow{flex:1}
 @media (max-width:700px){main{padding-top:18px}.head h2{font-size:26px}}
@@ -798,3 +799,8 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 
 /* 목록(뒤로) 버튼: 배경이 보이게, 화살표 크게 */
 .btn.backbtn{padding:0 16px 0 12px;gap:4px;flex:none}
+
+/* 제목(숫자 동그라미 포함)은 한 줄로, 자리가 모자라면 버튼이 다음 줄로 */
+.head{flex-wrap:wrap;row-gap:10px}
+.head h2{white-space:nowrap}
+@media (max-width:480px){.head:has(.evview) h2{flex-basis:100%}}

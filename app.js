@@ -35,7 +35,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v58'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v59'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -74,7 +74,7 @@ function renderSongs() {
       <button class="icon" data-act="edit" aria-label="${esc(s.title)} 정보 편집">⋯</button>
     </li>`).join('');
   $('#songsEmpty').hidden = S.songs.length > 0;
-  $('#songCount').textContent = S.songs.length ? String(S.songs.length) : '';
+  showCount('#songCount', S.songs.length, '곡');
   $('.search').hidden = S.songs.length === 0;
   if (S.songs.length && !list.length) $('#songList').innerHTML = '<li class="row"><span class="open mute">검색 결과가 없습니다</span></li>';
   if (SEL.kind === 'songs') selDecorate();
@@ -177,7 +177,10 @@ async function saveSet(set) {
     catch (e) { set.dirty = true; await DB.put('sets', set); toast('셋리스트 공유 실패(연결되면 다시 올립니다): ' + e.message); }
   }
 }
+/* 제목 옆 동그라미 숫자 */
+function showCount(sel, n, unit) { const el = $(sel); el.hidden = !n; el.textContent = n ? String(n) : ''; el.setAttribute('aria-label', n + unit); }
 function renderSets() {
+  showCount('#setCount', S.sets.length, '개');
   const open = S.openSetId && setById(S.openSetId);
   $('#setIndex').hidden = !!open;
   $('#setDetail').hidden = !open;
@@ -1904,6 +1907,7 @@ function renderEvents() {
   const sorted = [...S.events].sort((a, b) => evStart(a) - evStart(b));
   const up = sorted.filter(e => evEnd(e) >= now), past = sorted.filter(e => evEnd(e) < now).reverse();
   $('#evList').innerHTML = up.map(e => evCard(e, false)).join('');
+  showCount('#evCount', up.length, '개 예정');
   $('#evEmpty').hidden = up.length > 0;
   $('#evEmpty').classList.toggle('hidecal', v === 'cal');
   $('#evPast').hidden = !past.length;

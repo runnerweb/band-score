@@ -98,7 +98,7 @@
   <section id="tab-songs" class="view">
     <button id="nextEv" class="nextev" data-tab="events" hidden></button>
     <div class="head">
-      <h2>곡<span id="songCount" class="count"></span></h2>
+      <h2>곡<span id="songCount" class="count" hidden></span></h2>
       <button class="btn selbtn" data-sel="songs">선택</button>
       <label class="btn primary file">PDF 추가<input id="fileIn" type="file" accept="application/pdf,.pdf" multiple></label>
     </div>
@@ -113,7 +113,7 @@
 
   <section id="tab-sets" class="view" hidden>
     <div id="setIndex">
-      <div class="head"><h2>셋리스트</h2><button class="btn selbtn" data-sel="sets">선택</button><button id="newSet" class="btn primary">새 셋리스트</button></div>
+      <div class="head"><h2>셋리스트<span id="setCount" class="count" hidden></span></h2><button class="btn selbtn" data-sel="sets">선택</button><button id="newSet" class="btn primary">새 셋리스트</button></div>
       <ul id="setList" class="list"></ul>
       <div id="setsEmpty" class="empty small"><h2>셋리스트가 없습니다</h2><p>합주나 공연 순서대로 곡을 묶어두면, 마지막 페이지에서 다음 곡으로 바로 넘어갑니다.</p></div>
     </div>
@@ -134,7 +134,7 @@
   </section>
 
   <section id="tab-events" class="view" hidden>
-    <div class="head"><h2>합주 일정</h2><div id="evView" class="seg evview" role="group" aria-label="보기 방식"><button data-v="cal">달력</button><button data-v="list">목록</button></div><button class="btn selbtn" data-sel="events">선택</button><button id="newEvent" class="btn primary">새 일정</button></div>
+    <div class="head"><h2>합주 일정<span id="evCount" class="count" title="앞으로 남은 일정" hidden></span></h2><div id="evView" class="seg evview" role="group" aria-label="보기 방식"><button data-v="cal">달력</button><button data-v="list">목록</button></div><button class="btn selbtn" data-sel="events">선택</button><button id="newEvent" class="btn primary">새 일정</button></div>
     <p id="evErr" class="msg err" hidden></p>
     <div id="evCal" class="evcal" hidden>
       <div class="calhead">
