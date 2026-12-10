@@ -990,15 +990,25 @@ function renderMarks() {
   updateChrome();
 }
 /* 지금 보고 있는 위치의 구간을 빨간 칩으로 표시 */
+/* 폭 맞춤에서 구간으로 이동하면 그 구간 줄이 오는 위치 (화면 위 메뉴 아래 + 30px) */
+const markLine = () => ($('#viewer').classList.contains('hide-chrome') ? 24 : $('.vtop').offsetHeight + 16) + 30;
 function curChip() {
   const ms = sortedMarks(); if (!ms.length) return;
   let cur = null;
   if (V.mode === 'width') {
-    const line = stage.scrollTop + ($('#viewer').classList.contains('hide-chrome') ? 24 : $('.vtop').offsetHeight + 16) + 4;
+    const line = stage.scrollTop + markLine() + 6;
     for (const m of ms) { const b = stage.children[m.page - 1]; if (b && b.offsetTop + m.y * b.offsetHeight <= line) cur = m; }
   } else {
     const last = V.page + V.spread - 1;
     for (const m of ms) if (m.page <= last) cur = m;
+  }
+  // 방금 누른 구간: 악보가 그 자리에 머물러 있으면 그 구간을 표시 (끝까지 스크롤이 안 되는 마지막 구간, 한 쪽에 구간이 여러 개인 경우)
+  const j = V.jumped, jm = j && ms.find(m => m.id === j.id);
+  if (jm && j.mode === V.mode) {
+    const still = V.mode === 'width'
+      ? Math.abs(stage.scrollTop - Math.min(j.top, stage.scrollHeight - stage.clientHeight)) < 12
+      : jm.page >= V.page && jm.page <= V.page + V.spread - 1;
+    if (still) cur = jm;
   }
   // 음원이 악보를 넘기는 중이면 음원 위치의 구간을 표시 (마지막 쪽처럼 끝까지 스크롤이 안 되는 경우)
   if (typeof A !== 'undefined' && A.followMark && audioReady() && !AU.paused && S.cfg.audioFollow !== false && !LOCK) cur = ms.find(m => m.id === A.followMark) || cur;
@@ -1011,14 +1021,16 @@ async function jumpToMark(id, remote = false, fromAudio = false) {
   if (!m || !V.doc) return;
   $('#marksPanel').hidden = true;
   if (V.mode === 'page') {
+    V.jumped = { id, mode: 'page' };
     const shown = [...stage.querySelectorAll('.pg')].some(b => +b.dataset.p === m.page);
     if (!shown) { V.page = m.page; await render(); }
   } else {
     const b = stage.children[m.page - 1];
     if (b) {
-      const off = $('#viewer').classList.contains('hide-chrome') ? 24 : $('.vtop').offsetHeight + 16;
       V.page = m.page;
-      stage.scrollTo({ top: Math.max(0, b.offsetTop + m.y * b.offsetHeight - off - 30), behavior: 'smooth' });
+      const top = Math.max(0, b.offsetTop + m.y * b.offsetHeight - markLine());
+      V.jumped = { id, mode: V.mode, top };
+      stage.scrollTo({ top, behavior: 'smooth' });
     }
   }
   updateChrome();
