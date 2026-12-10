@@ -798,3 +798,6 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 #intro.reduce *{animation:none!important;opacity:1!important;transform:none!important;stroke-dashoffset:0!important}
 #intro.reduce .in-guide,#intro.reduce .in-spark,#intro.reduce .in-wipe,#intro.reduce .in-hg{display:none}
 #intro.reduce .in-row path{fill:#f3f1ec}
+
+/* 목록(뒤로) 버튼: 배경이 보이게, 화살표 크게 */
+.btn.backbtn{padding:0 16px 0 12px;gap:4px;flex:none}
