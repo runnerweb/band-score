@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v66'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v67'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -106,7 +106,10 @@ async function addFiles(files) {
       const doc = await openPdf(new Uint8Array(buf.slice(0)));
       const song = { id: uid(), title: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim() || '제목 없음', artist: '', key: '', bpm: '', memo: '', pages: doc.numPages, updated: Date.now(), synced: false };
       doc.destroy();
-      const blob = new Blob([buf], { type: 'application/pdf' });
+      const fast = await fastVersion(buf, song.pages, song.title);
+      const blob = fast || new Blob([buf], { type: 'application/pdf' });
+      markChecked(song.id, blob.size);
+      if (fast) toast(`'${song.title}': 웹에서 저장한 느린 형식이라 빠르게 보기용으로 바꿨습니다`, 3500);
       await DB.put('files', blob, song.id);
       S.songs.push(song);
       await saveSong(song, blob);
@@ -182,14 +185,13 @@ function pdfFromJpegs(pages) {
   put(x + `trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return new Blob(parts, { type: 'application/pdf' });
 }
-async function slimSong(id) {
-  const s = songById(id); if (!s) return;
-  const old = await DB.get('files', id); if (!old) return;
-  const doc = await openPdf(new Uint8Array(await old.arrayBuffer()));
+// PDF의 각 쪽을 가로 2000px JPEG로 다시 그려 새 PDF를 만든다. 실패하면 null
+async function rasterize(buf, label) {
+  const doc = await openPdf(new Uint8Array(buf.slice(0))); // 원본 buf는 실패 시 그대로 써야 하므로 복사본을 넘긴다
   const out = [];
   try {
     for (let p = 1; p <= doc.numPages; p++) {
-      toast(`가볍게 만드는 중… ${p}/${doc.numPages}쪽`, 60000);
+      toast(`${label} ${p}/${doc.numPages}쪽`, 60000);
       const page = await doc.getPage(p), base = page.getViewport({ scale: 1 });
       const vp = page.getViewport({ scale: Math.min(2000 / base.width, 4) });
       const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
@@ -202,10 +204,16 @@ async function slimSong(id) {
     }
   } finally { doc.destroy(); }
   const blob = pdfFromJpegs(out);
-  if (blob.size > old.size * 0.8) return toast(`더 줄일 수 없습니다(${mb(old.size)} → ${mb(blob.size)})`, 4000);
   const chk = await openPdf(new Uint8Array(await blob.arrayBuffer())); // 새 파일이 제대로 열리는지 확인
   const okPages = chk.numPages === out.length; chk.destroy();
-  if (!okPages) return toast('새 파일을 확인하지 못해 원본을 그대로 둡니다', 4000);
+  return okPages ? blob : null;
+}
+async function slimSong(id) {
+  const s = songById(id); if (!s) return;
+  const old = await DB.get('files', id); if (!old) return;
+  const blob = await rasterize(await old.arrayBuffer(), '가볍게 만드는 중…');
+  if (!blob) return toast('새 파일을 확인하지 못해 원본을 그대로 둡니다', 4000);
+  if (blob.size > old.size * 0.8) return toast(`더 줄일 수 없습니다(${mb(old.size)} → ${mb(blob.size)})`, 4000);
   await DB.put('files', blob, id);
   dropDoc(id);
   if (V.song && V.song.id === id) { V.doc = await loadDoc(id); await render(); }
@@ -213,6 +221,49 @@ async function slimSong(id) {
   if (s.synced && Sync.isOn()) {
     try { await Sync.pushSong(s, blob); } catch (e) { toast('이 기기에는 적용했지만 밴드에 올리지 못했습니다: ' + e.message, 4000); }
   }
+}
+/* 느린 형식 자동 변환: 웹사이트(Songsterr 등)에서 'PDF로 저장'한 악보는 악보 줄마다 투명 처리된 그림이라
+   그릴 때 매우 느리다(같은 쪽 확대도 매번 느림). 원래 그림이라 그림 PDF로 바꿔도 화질 손실이 없고 5~10배 빨라진다.
+   악보 프로그램(Finale·MuseScore 등)이 만든 글꼴·선 악보는 바꾸지 않는다(그대로가 더 빠르고 확대해도 선명). */
+function slowPdf(buf, pages) {
+  const t = new TextDecoder('latin1').decode(buf);
+  const masks = (t.match(/\/S\s*\/(?:Alpha|Luminosity)\b/g) || []).length;
+  const imgs = (t.match(/\/Subtype\s*\/Image\b/g) || []).length;
+  return masks >= 3 * Math.max(1, pages) && imgs >= Math.max(1, pages);
+}
+const FCK = 'bs-fastchk'; // 확인한 파일(곡 id → 크기). 파일이 바뀌면 다시 확인
+const fastChecked = () => { try { return JSON.parse(localStorage.getItem(FCK) || '{}'); } catch (_) { return {}; } };
+function markChecked(id, size) { const c = fastChecked(); c[id] = size; try { localStorage.setItem(FCK, JSON.stringify(c)); } catch (_) {} }
+// 느린 형식이면 바꾼 파일을, 아니면 null
+async function fastVersion(buf, pages, title) {
+  if (!PDF_OK || buf.byteLength > 8e6 || !slowPdf(buf, pages)) return null;
+  return rasterize(buf, `'${title}' 빠르게 보기용으로 바꾸는 중…`).catch(e => { console.warn(e); return null; });
+}
+async function fastOne(s) {
+  const old = await DB.get('files', s.id);
+  if (!old || fastChecked()[s.id] === old.size) return;
+  const nb = await fastVersion(await old.arrayBuffer(), s.pages || 1, s.title);
+  if (!nb || !songById(s.id)) { if (old) markChecked(s.id, old.size); return; }
+  await DB.put('files', nb, s.id);
+  markChecked(s.id, nb.size);
+  dropDoc(s.id);
+  if (V.open && V.song && V.song.id === s.id) { V.doc = await loadDoc(s.id); await render(); }
+  let up = '';
+  if (s.synced && Sync.isOn()) {
+    try { await Sync.uploadFile(s.id, nb); up = ' · 밴드에도 올렸습니다'; }
+    catch (e) { up = ' (밴드에 올리지 못함: ' + e.message + ')'; }
+  }
+  toast(`'${s.title}'을(를) 빠르게 보기용으로 바꿨습니다${up}`, 4000);
+}
+let fastRun = null, fastAgain = false;
+function autoFast() {
+  if (fastRun) { fastAgain = true; return fastRun; }
+  fastRun = (async () => {
+    await null; // 곡이 없을 때도 fastRun이 정해진 다음에 끝나도록(동기로 끝나면 '실행 중' 표시가 남는다)
+    try { for (const s of [...S.songs]) await fastOne(s).catch(e => console.warn(s.title, e)); }
+    finally { fastRun = null; if (fastAgain) { fastAgain = false; setTimeout(autoFast, 100); } }
+  })();
+  return fastRun;
 }
 $('#slimBtn').addEventListener('click', async () => {
   const id = editingId; const b = $('#slimBtn');
@@ -2832,6 +2883,7 @@ async function pullLibrary(quiet) {
     renderSongs(); renderSets(); renderEvents();
     if (V.open && V.song) { renderMarks(); renderAudio(); renderLyrics(); }
     if (pullAgain) { pullAgain = false; setTimeout(() => pullLibrary(true), 50); }
+    else setTimeout(autoFast, 1500);
   }
 }
 
@@ -2946,6 +2998,7 @@ addEventListener('drop', e => {
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (_) {}
   if (DB.isMemory()) toast('이 브라우저는 저장을 허용하지 않아, 닫으면 악보가 사라집니다', 5000);
   if (S.cfg.url && S.cfg.key && S.cfg.band && S.cfg.name && S.cfg.auto !== false && navigator.onLine) connect();
+  setTimeout(autoFast, 2500); // 이 기기에 있는 느린 형식 악보를 빠르게 보기용으로 바꾼다(받기가 끝나면 한 번 더)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     const sw = navigator.serviceWorker, had = !!sw.controller;
     sw.register('sw.js', { updateViaCache: 'none' }).then(reg => {

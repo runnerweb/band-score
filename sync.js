@@ -165,6 +165,10 @@ const Sync = (() => {
     ok(r);
     send('lib', {});
   }
+  async function uploadFile(id, blob) {
+    need();
+    ok(await client.storage.from(BUCKET).upload(path(id), blob, { upsert: true, contentType: 'application/pdf' }));
+  }
   async function deleteSong(id) {
     need();
     await client.storage.from(BUCKET).remove([path(id), apath(id)]);
@@ -264,7 +268,7 @@ const Sync = (() => {
 
   return {
     hooks, state: st, connect, disconnect, normUrl, normKey, setRole, send, isOn: on, name: () => cfg && cfg.name,
-    pushSong, deleteSong, pushSet, deleteSet, pullAll, download, pushInk, pullInk,
+    pushSong, uploadFile, deleteSong, pushSet, deleteSet, pullAll, download, pushInk, pullInk,
     uploadAudio, downloadAudio, removeAudio, pushEvent, deleteEvent, setRsvp, pullEvents,
     get evOld() { return evOld; },
   };
