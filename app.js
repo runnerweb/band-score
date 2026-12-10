@@ -35,6 +35,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
+const APP_VERSION = 'v49'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -50,6 +51,7 @@ async function loadAll() {
 
 /* ---------- 탭 ---------- */
 function showTab(name) {
+  if (SEL.kind && SEL.kind !== name) selEnd();
   for (const b of $$('.tabs button')) b.classList.toggle('on', b.dataset.tab === name);
   for (const v of $$('.view')) v.hidden = v.id !== 'tab-' + name;
   if (name === 'sets') renderSets();
@@ -75,6 +77,7 @@ function renderSongs() {
   $('#songCount').textContent = S.songs.length ? String(S.songs.length) : '';
   $('.search').hidden = S.songs.length === 0;
   if (S.songs.length && !list.length) $('#songList').innerHTML = '<li class="row"><span class="open mute">검색 결과가 없습니다</span></li>';
+  if (SEL.kind === 'songs') selDecorate();
 }
 $('#q').addEventListener('input', renderSongs);
 $('#songList').addEventListener('click', e => {
@@ -187,6 +190,7 @@ function renderSets() {
         <button class="icon" data-act="play" aria-label="${esc(s.name)} 시작">▶</button>
       </li>`).join('');
     $('#setsEmpty').hidden = S.sets.length > 0;
+    if (SEL.kind === 'sets') selDecorate();
     return;
   }
   if (document.activeElement !== $('#setName')) $('#setName').value = open.id === freshSet ? '' : open.name;
@@ -987,6 +991,7 @@ function renderMarks() {
     : '<li class="hint">아직 구간이 없습니다.</li>';
   for (const b of stage.querySelectorAll('.pg')) drawTags(b);
   fadeMore($('#mkList'));
+  mkSelDecorate();
   updateChrome();
 }
 /* 지금 보고 있는 위치의 구간을 빨간 칩으로 표시 */
@@ -1875,6 +1880,7 @@ function renderEvents() {
     const s = evStart(n), yes = rsvpsOf(n.id).filter(r => r.status === 'yes').length;
     nb.innerHTML = `<b>다음 ${esc(n.title)}</b><span>${s.getMonth() + 1}월 ${s.getDate()}일(${DOW[s.getDay()]}) ${pad(s.getHours())}:${pad(s.getMinutes())}${n.place ? ' · ' + esc(n.place) : ''}${yes ? ` · 참석 ${yes}명` : ''}</span>`;
   }
+  if (SEL.kind === 'events') selDecorate();
 }
 async function saveEvent(e) {
   e.updated = Date.now();
@@ -1974,16 +1980,17 @@ $('#evDel').addEventListener('click', async () => {
   const rest = e.series ? S.events.filter(x => x !== e && x.series === e.series && x.start > e.start) : [];
   const del = [e];
   if (rest.length && await ask(`같이 만든 반복 일정 중 이후 ${rest.length}개도 함께 삭제할까요?`, `${rest.length}개 더 삭제`)) del.push(...rest);
-  for (const x of del) {
-    if (x.synced && Sync.isOn()) { try { await Sync.deleteEvent(x.id); } catch (err) { toast(err.message); } }
-    S.events = S.events.filter(y => y !== x);
-    for (const r of rsvpsOf(x.id)) await DB.del('rsvps', r.eventId + '|' + r.name);
-    S.rsvps = S.rsvps.filter(r => r.eventId !== x.id);
-    await DB.del('events', x.id);
-  }
+  for (const x of del) await removeEvent(x);
   renderEvents();
   if (del.length > 1) toast(`일정 ${del.length}개를 삭제했습니다`);
 });
+async function removeEvent(x) {
+  if (x.synced && Sync.isOn()) { try { await Sync.deleteEvent(x.id); } catch (err) { toast(err.message); } }
+  S.events = S.events.filter(y => y !== x);
+  for (const r of rsvpsOf(x.id)) await DB.del('rsvps', r.eventId + '|' + r.name);
+  S.rsvps = S.rsvps.filter(r => r.eventId !== x.id);
+  await DB.del('events', x.id);
+}
 async function setRsvp(e, status) {
   const name = myName();
   if (!name) { toast('밴드 연결 탭에서 내 이름(파트)을 먼저 입력하세요', 3500); showTab('settings'); $('#cfgForm [name=name]').focus(); return; }
@@ -2039,6 +2046,173 @@ $('#tab-events').addEventListener('click', e => {
   else if (b.dataset.act === 'set') playSet(ev.setId, 0);
   else if (b.dataset.act === 'ics') downloadIcs(ev);
 });
+/* ---------- 선택 (여러 개 골라 한 번에 삭제·셋리스트에 추가) ---------- */
+const SEL = { kind: null, ids: new Set(), evPrev: null };
+const SEL_ROWS = {
+  songs: () => $$('#songList .row[data-id]'),
+  sets: () => $$('#setList .row[data-id]'),
+  events: () => $$('#evListWrap .ev[data-id]'),
+};
+const SEL_NAME = { songs: '곡', sets: '셋리스트', events: '일정' }, SEL_OBJ = { songs: '곡을', sets: '셋리스트를', events: '일정을' };
+function selStart(kind) {
+  if (SEL.kind) selEnd();
+  SEL.kind = kind; SEL.ids.clear();
+  if (kind === 'events') {
+    // 일정은 목록 보기에서 고른다 (지난 일정도 펼쳐서)
+    SEL.evPrev = S.cfg.evView; S.cfg.evView = 'list';
+    renderEvents(); $('#evPast').open = true;
+  }
+  if (kind === 'sets' && S.openSetId) { S.openSetId = null; renderSets(); }
+  document.body.classList.add('selecting');
+  selDecorate();
+}
+function selEnd() {
+  const k = SEL.kind; if (!k) return;
+  SEL.kind = null; SEL.ids.clear();
+  document.body.classList.remove('selecting');
+  $('#selBar').hidden = true;
+  for (const b of $$('.selbtn')) { b.classList.remove('on'); b.textContent = '선택'; }
+  for (const r of $$('.selrow')) { r.classList.remove('selrow', 'picked'); r.removeAttribute('aria-selected'); }
+  if (k === 'events' && SEL.evPrev !== null) { S.cfg.evView = SEL.evPrev; SEL.evPrev = null; renderEvents(); }
+}
+function selDecorate() {
+  const k = SEL.kind;
+  if (!k) return;
+  const rows = SEL_ROWS[k]();
+  const live = new Set(rows.map(r => r.dataset.id));
+  for (const id of [...SEL.ids]) if (!live.has(id)) SEL.ids.delete(id); // 다른 멤버가 지운 항목은 빼기
+  for (const r of rows) {
+    r.classList.add('selrow');
+    r.classList.toggle('picked', SEL.ids.has(r.dataset.id));
+    r.setAttribute('aria-selected', SEL.ids.has(r.dataset.id));
+    if (!r.querySelector(':scope > .selbox')) r.insertAdjacentHTML('afterbegin', '<span class="selbox" aria-hidden="true"></span>');
+  }
+  for (const b of $$('.selbtn')) { const on = b.dataset.sel === k; b.classList.toggle('on', on); b.textContent = on ? '완료' : '선택'; }
+  const n = SEL.ids.size, all = rows.length > 0 && n === rows.length;
+  $('#selBar').hidden = false;
+  $('#selCount').textContent = n ? `${SEL_NAME[k]} ${n}개 선택` : `${SEL_OBJ[k]} 눌러 고르세요`;
+  $('#selAll').textContent = all ? '선택 해제' : '전체 선택';
+  $('#selAll').disabled = !rows.length;
+  $('#selToSet').hidden = k !== 'songs';
+  $('#selToSet').disabled = $('#selDel').disabled = !n;
+}
+// 고르는 중에는 줄을 누르면 열리지 않고 골라진다
+for (const k of Object.keys(SEL_ROWS)) {
+  const box = k === 'songs' ? $('#songList') : k === 'sets' ? $('#setList') : $('#tab-events');
+  box.addEventListener('click', e => {
+    if (SEL.kind !== k) return;
+    const r = e.target.closest(k === 'events' ? '#evListWrap .ev[data-id]' : '.row[data-id]'); if (!r) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const id = r.dataset.id;
+    if (SEL.ids.has(id)) SEL.ids.delete(id); else SEL.ids.add(id);
+    selDecorate();
+  }, true);
+}
+for (const b of $$('.selbtn')) b.addEventListener('click', () => (SEL.kind === b.dataset.sel ? selEnd() : selStart(b.dataset.sel)));
+$('#selDone').addEventListener('click', selEnd);
+$('#selAll').addEventListener('click', () => {
+  const ids = SEL_ROWS[SEL.kind]().map(r => r.dataset.id);
+  if (ids.length && ids.every(id => SEL.ids.has(id))) SEL.ids.clear(); else ids.forEach(id => SEL.ids.add(id));
+  selDecorate();
+});
+$('#selDel').addEventListener('click', async () => {
+  const k = SEL.kind, ids = [...SEL.ids]; if (!k || !ids.length) return;
+  if (k === 'songs') {
+    const list = ids.map(songById).filter(Boolean), shared = list.some(s => s.synced) && Sync.isOn();
+    if (!(await ask(`선택한 곡 ${list.length}개를 삭제할까요?${shared ? ' 공유된 곡은 밴드 멤버 모두에게서 지워집니다.' : ''}`, `${list.length}곡 삭제`))) return;
+    for (const s of list) {
+      if (V.open && V.song && V.song.id === s.id) { if (location.hash === '#play') history.back(); closeViewer(); }
+      if (s.synced && Sync.isOn()) { try { await Sync.deleteSong(s.id); } catch (e) { toast(`'${s.title}' 밴드에서 지우지 못했습니다: ${e.message}`); } }
+      await removeLocalSong(s.id);
+    }
+    const gone = new Set(list.map(s => s.id));
+    for (const set of S.sets) if (set.songIds.some(id => gone.has(id))) { set.songIds = set.songIds.filter(id => !gone.has(id)); await saveSet(set); }
+    toast(`곡 ${list.length}개를 삭제했습니다`);
+  } else if (k === 'sets') {
+    const list = ids.map(setById).filter(Boolean);
+    if (!(await ask(`선택한 셋리스트 ${list.length}개를 삭제할까요? 곡 파일은 지워지지 않습니다.`, `${list.length}개 삭제`))) return;
+    for (const s of list) {
+      if (s.synced && Sync.isOn()) { try { await Sync.deleteSet(s.id); } catch (e) { toast(e.message); } }
+      S.sets = S.sets.filter(x => x.id !== s.id);
+      await DB.del('sets', s.id);
+      for (const e of S.events.filter(e => e.setId === s.id)) { e.setId = ''; await saveEvent(e); }
+    }
+    toast(`셋리스트 ${list.length}개를 삭제했습니다`);
+  } else {
+    const list = ids.map(id => S.events.find(e => e.id === id)).filter(Boolean);
+    if (!(await ask(`선택한 일정 ${list.length}개를 삭제할까요? 멤버들의 참석 여부도 함께 지워집니다.`, `${list.length}개 삭제`))) return;
+    for (const e of list) await removeEvent(e);
+    toast(`일정 ${list.length}개를 삭제했습니다`);
+  }
+  SEL.ids.clear();
+  renderSongs(); renderSets(); renderEvents();
+});
+$('#selToSet').addEventListener('click', () => {
+  const n = SEL.ids.size; if (!n) return;
+  const sets = [...S.sets].sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  $('#toSetTitle').textContent = `곡 ${n}개를 셋리스트에 추가`;
+  $('#toSetSel').innerHTML = '<option value="">＋ 새 셋리스트 만들기</option>' + sets.map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${s.songIds.length}곡)</option>`).join('');
+  $('#toSetSel').value = sets[0] ? sets[0].id : '';
+  $('#toSetNote').textContent = '곡 목록 순서대로 맨 뒤에 붙고, 이미 들어 있는 곡은 건너뜁니다.';
+  $('#toSetDlg').showModal();
+});
+$('#toSetDlg').addEventListener('close', async () => {
+  if ($('#toSetDlg').returnValue !== 'ok' || SEL.kind !== 'songs') return;
+  // 화면에 보이는 순서(제목순)대로
+  const order = SEL_ROWS.songs().map(r => r.dataset.id).filter(id => SEL.ids.has(id));
+  let set = setById($('#toSetSel').value);
+  if (!set) {
+    const d = new Date();
+    set = { id: uid(), name: `${d.getMonth() + 1}월 ${d.getDate()}일 합주`, songIds: [], updated: Date.now(), synced: false };
+    S.sets.push(set);
+  }
+  const add = order.filter(id => !set.songIds.includes(id));
+  set.songIds = set.songIds.concat(add);
+  await saveSet(set);
+  selEnd(); renderSets();
+  toast(add.length ? `'${set.name}'에 ${add.length}곡을 추가했습니다${add.length < order.length ? ` (${order.length - add.length}곡은 이미 있음)` : ''}` : '모두 이미 들어 있는 곡입니다');
+});
+
+/* 구간 바로가기 안에서 고르기 */
+const MKS = { on: false, ids: new Set() };
+function mkSelDecorate() {
+  const p = $('#marksPanel');
+  p.classList.toggle('mksel-on', MKS.on);
+  $('#mkSelBar').hidden = !MKS.on; $('#mkAdd').hidden = MKS.on;
+  $('#mkSelBtn').textContent = MKS.on ? '완료' : '선택';
+  $('#mkSelBtn').hidden = MKS.on || LOCK || !marksOf(V.song).length;
+  if (!MKS.on) return;
+  const lis = $$('#mkList li[data-mk]'), live = new Set(lis.map(l => l.dataset.mk));
+  for (const id of [...MKS.ids]) if (!live.has(id)) MKS.ids.delete(id);
+  for (const l of lis) l.classList.toggle('picked', MKS.ids.has(l.dataset.mk));
+  const n = MKS.ids.size;
+  $('#mkSelDel').disabled = !n; $('#mkSelDel').textContent = n ? `${n}개 삭제` : '삭제';
+  $('#mkSelAll').textContent = lis.length && n === lis.length ? '선택 해제' : '전체 선택';
+}
+function mkSel(on) { MKS.on = on && !LOCK; MKS.ids.clear(); mkSelDecorate(); }
+$('#mkSelBtn').addEventListener('click', () => mkSel(!MKS.on));
+$('#mkSelDone').addEventListener('click', () => mkSel(false));
+$('#mkList').addEventListener('click', e => {
+  if (!MKS.on) return;
+  const l = e.target.closest('li[data-mk]'); if (!l) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (MKS.ids.has(l.dataset.mk)) MKS.ids.delete(l.dataset.mk); else MKS.ids.add(l.dataset.mk);
+  mkSelDecorate();
+}, true);
+$('#mkSelAll').addEventListener('click', () => {
+  const ids = $$('#mkList li[data-mk]').map(l => l.dataset.mk);
+  if (ids.length && ids.every(id => MKS.ids.has(id))) MKS.ids.clear(); else ids.forEach(id => MKS.ids.add(id));
+  mkSelDecorate();
+});
+$('#mkSelDel').addEventListener('click', async () => {
+  const s = V.song, n = MKS.ids.size; if (!s || !n || LOCK) return;
+  if (!(await ask(`선택한 구간 ${n}개를 삭제할까요?`, `${n}개 삭제`))) return;
+  s.marks = marksOf(s).filter(m => !MKS.ids.has(m.id));
+  MKS.ids.clear(); MKS.on = s.marks.length > 0 && MKS.on;
+  renderMarks(); toast(`구간 ${n}개를 삭제했습니다`);
+  await saveSong(s);
+});
+
 async function pullEvents() {
   try {
     for (const r of S.rsvps.filter(r => r.pending)) {
@@ -2536,7 +2710,21 @@ addEventListener('drop', e => {
   if (DB.isMemory()) toast('이 브라우저는 저장을 허용하지 않아, 닫으면 악보가 사라집니다', 5000);
   if (S.cfg.url && S.cfg.key && S.cfg.band && S.cfg.name && S.cfg.auto !== false && navigator.onLine) connect();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    const sw = navigator.serviceWorker, had = !!sw.controller;
+    sw.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      // 앱을 다시 화면에 띄울 때마다 새 버전이 있는지 확인 (태블릿은 앱을 끄지 않고 계속 쓰므로)
+      let last = Date.now();
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 60e3) { last = Date.now(); reg.update().catch(() => {}); } });
+    }).catch(() => {});
+    // 새 버전이 설치되면: 악보를 보거나 입력 중이 아니면 바로 새로고침, 아니면 알림 막대
+    sw.addEventListener('controllerchange', () => {
+      if (!had) return;
+      const busy = V.open || $('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+      if (!busy && !document.hidden) location.reload();
+      else $('#updBar').hidden = false;
+    });
   }
+  $('#updBar').addEventListener('click', () => location.reload());
+  $('#appVer').textContent = '앱 버전 ' + APP_VERSION;
 })();
 }
