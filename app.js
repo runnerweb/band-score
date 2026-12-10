@@ -35,7 +35,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v63'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v64'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -1856,7 +1856,7 @@ function evCard(e, past) {
       <div class="evmeta">${pad(s.getHours())}:${pad(s.getMinutes())}${e.end ? '–' + esc(e.end) : ''}${e.place ? ' · ' + esc(e.place) : ''}</div>
       ${e.memo ? `<div class="evmemo">${esc(e.memo)}</div>` : ''}
       ${set ? `<div class="evset">셋리스트: <b>${esc(set.name)}</b> <span class="mute">${set.songIds.length}곡</span><button class="btn" data-act="set">▶ 열기</button></div>` : ''}
-      ${past ? '' : `<div class="rsvp" role="group" aria-label="내 참석 여부">${[['yes', '참석'], ['maybe', '미정'], ['no', '불참']].map(([k, l]) => `<button data-st="${k}" class="${mine && mine.status === k ? 'on' : ''}" aria-pressed="${!!(mine && mine.status === k)}">${l}</button>`).join('')}</div>`}
+      ${past ? '' : `<div class="rsvp" role="group" aria-label="내 참석 여부 (고른 버튼을 다시 누르면 해제)">${[['yes', '참석'], ['maybe', '미정'], ['no', '불참']].map(([k, l]) => `<button data-st="${k}" class="${mine && mine.status === k ? 'on' : ''}" aria-pressed="${!!(mine && mine.status === k)}">${l}</button>`).join('')}</div>`}
       <div class="who">${line('참석', names('yes'))}${line('미정', names('maybe'))}${line('불참', names('no'))}${rs.length ? '' : '<span>아직 아무도 답하지 않았습니다</span>'}</div>
       <div class="evact"><button class="btn" data-act="ics">캘린더에 추가</button><button class="btn" data-act="copy">복제</button><button class="btn" data-act="edit">편집</button></div>
     </div>
@@ -2039,10 +2039,14 @@ async function setRsvp(e, status) {
   const name = myName();
   if (!name) { toast('밴드 연결 탭에서 내 이름(파트)을 먼저 입력하세요', 3500); showTab('settings'); $('#cfgForm [name=name]').focus(); return; }
   const key = e.id + '|' + name;
+  // 이미 고른 버튼을 한 번 더 누르면 해제 (서버에는 빈 값으로 저장 → 어느 쪽에도 세지 않음)
+  const cur = S.rsvps.find(x => x.eventId === e.id && x.name === name);
+  if (cur && cur.status === status) status = '';
   const r = { eventId: e.id, name, status, updated: Date.now(), pending: true };
   S.rsvps = S.rsvps.filter(x => !(x.eventId === e.id && x.name === name)).concat(r);
   await DB.put('rsvps', r, key);
   renderEvents();
+  if (!status) toast('참석 여부 선택을 해제했습니다');
   if (Sync.isOn() && e.synced) {
     try { await Sync.setRsvp(e.id, name, status); r.pending = false; await DB.put('rsvps', r, key); }
     catch (err) { toast('참석 여부 공유 실패: ' + err.message, 4000); }
