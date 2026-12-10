@@ -35,7 +35,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v62'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v63'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -612,7 +612,8 @@ async function wake(on) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (V.open) wake(true);
-  if (Sync.isOn()) setTimeout(() => Sync.setRole(Sync.state.role).catch(() => {}), 1500);
+  if (Sync.isOn()) setTimeout(() => Sync.setRole(Sync.state.role, { force: true }).catch(() => {}), 1500);
+  else if (dropped && S.cfg.auto !== false) reconnectSoon(0);
 });
 
 /* ---------- 필기 ---------- */
@@ -2504,8 +2505,9 @@ function renderSync() {
   $('#members').innerHTML = on && st.members.length
     ? st.members.map(m => `<li class="${m.role === 'lead' ? 'lead' : ''}">${esc(m.name)}${m.role === 'lead' ? ' · 리더' : ''}</li>`).join('')
     : `<li class="mute">${on ? '나 혼자 접속 중' : '연결되지 않음'}</li>`;
-  $('#vRole').hidden = !on;
+  $('#vRole').hidden = !(on || (dropped && S.cfg.auto !== false)); // 다시 연결하는 동안에도 버튼은 그대로
   const lb = $('#vRole [data-role=lead]'), fol = followOn();
+  lb.disabled = !on;
   lb.classList.toggle('on', st.role === 'lead'); lb.setAttribute('aria-pressed', st.role === 'lead');
   const fb = $('#vFollow');
   fb.classList.toggle('on', fol); fb.setAttribute('aria-pressed', fol);
@@ -2551,7 +2553,20 @@ for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseu
     if (el && V.open && (el.closest('#vLyrics') || el.closest('#lyPanel'))) return; // 가사 보기·글씨 크기는 잠금 중에도 (입력은 막음)
     if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation();
   }, { capture: true, passive: false });
-Sync.hooks.onStatus = renderSync;
+/* 연결이 저절로 끊기면(서버가 끊음, 네트워크 순간 끊김) 잠시 뒤 다시 연결 */
+var dropped = false, reTry = 0, reT = null; // var: renderSync가 먼저 불려도 안전
+function reconnectSoon(ms) {
+  clearTimeout(reT);
+  reT = setTimeout(() => { reT = null; if (S.cfg.auto !== false && navigator.onLine && !Sync.isOn() && Sync.state.status !== 'connecting') connect(); }, ms);
+}
+Sync.hooks.onStatus = st => {
+  if (st.status === 'on') { dropped = true; reTry = 0; clearTimeout(reT); }
+  else if ((st.status === 'off' || st.status === 'error') && dropped && S.cfg.auto !== false && reTry < 8) {
+    reconnectSoon(Math.min(30000, 1500 * 2 ** reTry++));
+  }
+  renderSync();
+};
+addEventListener('online', () => { if (dropped && S.cfg.auto !== false) reconnectSoon(500); });
 
 function fillCfg() { const f = $('#cfgForm'); for (const k of ['name', 'band', 'url', 'key']) f.elements[k].value = S.cfg[k] || ''; }
 async function connect() {
@@ -2579,7 +2594,7 @@ $('#cfgForm').addEventListener('submit', async e => {
   await connect();
   if (Sync.isOn()) toast('밴드에 연결되었습니다');
 });
-$('#cfgDisconnect').addEventListener('click', async () => { await Sync.disconnect(); S.cfg.auto = false; await DB.put('kv', S.cfg, 'cfg'); });
+$('#cfgDisconnect').addEventListener('click', async () => { dropped = false; clearTimeout(reT); S.cfg.auto = false; await Sync.disconnect(); await DB.put('kv', S.cfg, 'cfg'); });
 $('#pullAll').addEventListener('click', () => pullLibrary(false));
 $('#cfgForm [name=name]').addEventListener('change', e => { S.cfg.name = e.target.value.trim(); DB.put('kv', S.cfg, 'cfg'); renderEvents(); });
 $('#pushAll').addEventListener('click', async () => {
@@ -2673,6 +2688,7 @@ const navOut = debounce(() => {
 }, 120);
 /* 따라가기 켬/끔 (기기마다 기억). 끄면 리더가 있어도 잠기지 않고 리더 화면을 따라가지 않는다 */
 let followTapAt = 0;
+const helloSoon = debounce(() => { if (followOn() && Sync.state.role === 'follow') Sync.send('hello', {}); }, 500);
 function followOn() { return S.cfg.follow !== undefined ? S.cfg.follow !== false : S.cfg.role !== 'free'; }
 function baseRole() { return followOn() ? 'follow' : 'free'; }
 async function setFollow(on) {
@@ -2681,7 +2697,7 @@ async function setFollow(on) {
   if (Sync.state.role !== 'lead') {
     if (!on && LOCK) quietUnlock = true;
     await Sync.setRole(baseRole()).catch(() => {});
-    if (on) Sync.send('hello', {}); // 리더가 지금 화면을 다시 보내 준다
+    if (on) helloSoon(); // 리더가 지금 화면을 다시 보내 준다
   }
   renderSync(); showChrome(false);
   toast(on ? '따라가기를 켰습니다. 리더가 넘기는 대로 화면이 따라갑니다' : '따라가기를 껐습니다. 리더와 상관없이 혼자 봅니다');

@@ -83,7 +83,7 @@ const Sync = (() => {
         const timer = setTimeout(() => { if (!done) { done = true; rej(new Error('실시간 서버 응답 없음 (20초 초과)')); } }, 20000);
         ch.subscribe((status, err) => {
           if (status === 'SUBSCRIBED') {
-            ch.track({ name: cfg.name, role: st.role });
+            tracked = st.role; ch.track({ name: cfg.name, role: st.role });
             set('on');
             if (!done) { done = true; clearTimeout(timer); res(); }
           } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
@@ -104,6 +104,7 @@ const Sync = (() => {
   async function disconnect() {
     if (ch) { try { await ch.unsubscribe(); } catch (_) {} }
     if (client && ch) { try { client.removeChannel(ch); } catch (_) {} }
+    clearTimeout(trackT); trackT = null; tracked = null;
     ch = null; client = null; st.members = [];
     if (st.status !== 'off') set('off');
   }
@@ -114,10 +115,23 @@ const Sync = (() => {
     if (!on() || !ch) return;
     ch.send({ type: 'broadcast', event, payload: { ...payload, from: cfg.name } });
   }
-  async function setRole(role) {
+  /* 역할을 서버(접속자 목록)에 알리기. 따라가기를 빠르게 껐다 켜도 마지막 값만 한 번 보낸다.
+     (짧은 시간에 너무 많이 보내면 실시간 서버가 연결을 끊는다) */
+  let trackT = null, tracked = null;
+  function pushRole(force) {
+    clearTimeout(trackT); trackT = null;
+    if (!on() || !ch) return;
+    if (!force && tracked === st.role) return;
+    tracked = st.role;
+    Promise.resolve(ch.track({ name: cfg.name, role: st.role })).catch(() => { tracked = null; });
+  }
+  async function setRole(role, { force = false } = {}) {
     st.role = role;
-    if (on() && ch) await ch.track({ name: cfg.name, role });
     emit();
+    clearTimeout(trackT);
+    // 리더가 되거나 그만둘 때는 바로, 따라가기 켬/끔은 모아서
+    const now = force || role === 'lead' || tracked === 'lead';
+    if (now) pushRole(force); else trackT = setTimeout(() => pushRole(false), 350);
   }
   const path = id => `${cfg.band}/${id}.pdf`;
   const apath = id => `${cfg.band}/audio/${id}`;
