@@ -35,7 +35,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v49'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v50'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -676,9 +676,47 @@ $('#inkLayer').addEventListener('click', e => {
 $('#inkUndo').addEventListener('click', () => {
   const u = V.undo.pop(); if (!u) return toast('되돌릴 필기가 없습니다');
   // 통째로 예전 상태로 되돌리지 않고 내가 바꾼 것만 되돌린다 (그 사이 다른 멤버가 그린 선은 남긴다)
-  const ops = { add: u.removed, del: u.added.map(skey) };
-  V.ink[u.layer][u.page] = applyOps(V.ink[u.layer][u.page] || [], ops);
-  redrawInk(); saveInk(u.page, u.layer, null, ops);
+  for (const x of u.multi || [u]) {
+    const ops = { add: x.removed, del: x.added.map(skey) };
+    V.ink[x.layer][x.page] = applyOps(V.ink[x.layer][x.page] || [], ops);
+    saveInk(x.page, x.layer, null, ops);
+  }
+  redrawInk();
+  if (u.multi) toast('지운 필기를 되살렸습니다');
+});
+/* 모두 지우기: 지금 고른 필기(밴드 공용 / 나만 보기)를 이 쪽 또는 곡 전체에서 지운다 */
+const shownPages = () => V.mode === 'page' ? Array.from({ length: V.spread }, (_, i) => V.page + i).filter(p => V.doc && p <= V.doc.numPages) : [V.page];
+const inkCount = (layer, pages) => pages.reduce((n, p) => n + (V.ink[layer][p] || []).length, 0);
+$('#inkClear').addEventListener('click', () => {
+  if (!V.song) return;
+  const layer = V.layer, pages = shownPages();
+  const allPages = Object.keys(V.ink[layer]).map(Number).filter(p => (V.ink[layer][p] || []).length);
+  const nAll = inkCount(layer, allPages), nPage = inkCount(layer, pages);
+  const lname = layer === 'band' ? '밴드 공용' : '나만 보기';
+  if (!nAll) return toast(`지울 ${lname} 필기가 없습니다`);
+  $('#inkClrMsg').textContent = `${lname} 필기를 지웁니다.${layer === 'band' && Sync.isOn() ? ' 밴드 멤버 모두의 화면에서 지워집니다.' : ''} 지운 뒤에도 [되돌리기]로 되살릴 수 있습니다.`;
+  const pl = pages.length > 1 ? `${pages[0]}–${pages[pages.length - 1]}쪽` : `${pages[0]}쪽`;
+  $('#inkClrPage').textContent = `이 쪽만 지우기 (${pl} · ${nPage}개)`;
+  $('#inkClrPage').disabled = !nPage;
+  $('#inkClrAll').textContent = `곡 전체 지우기 (${allPages.length}쪽 · ${nAll}개)`;
+  $('#inkClrDlg').returnValue = '';
+  $('#inkClrDlg').showModal();
+});
+$('#inkClrDlg').addEventListener('close', () => {
+  const v = $('#inkClrDlg').returnValue; if (v !== 'page' && v !== 'all') return;
+  const layer = V.layer;
+  const pages = v === 'page' ? shownPages() : Object.keys(V.ink[layer]).map(Number);
+  const multi = [];
+  for (const p of pages) {
+    const removed = V.ink[layer][p] || []; if (!removed.length) continue;
+    V.ink[layer][p] = [];
+    multi.push({ layer, page: p, added: [], removed });
+    saveInk(p, layer, null, { add: [], del: removed.map(skey) });
+  }
+  if (!multi.length) return;
+  V.undo.push({ multi }); if (V.undo.length > 60) V.undo.shift();
+  redrawInk();
+  toast(`필기 ${multi.reduce((n, x) => n + x.removed.length, 0)}개를 지웠습니다 · [되돌리기]로 되살릴 수 있습니다`, 3500);
 });
 /* 선 하나를 알아보는 키 (다른 기기에서 받은 선도 같은 키가 나온다) */
 const skey = s => s.i || [s.k, s.c, s.w, (s.p || []).length, (s.p || []).slice(0, 6).join(',')].join('|');

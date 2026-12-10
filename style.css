@@ -752,3 +752,6 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 .mksel-on #mkList li.picked .vbtn{border-color:var(--red)}
 #mkSelBtn[hidden]{display:none}
 @media (max-width:600px){.selbar{left:12px;right:12px;transform:none;max-width:none}.selbar #selCount{flex-basis:100%;text-align:center}.ev.selrow{grid-template-columns:auto 56px minmax(0,1fr)}}
+.vbtn.danger{color:#ff8a84}
+#inkClrDlg .btn{min-height:48px}
+#inkClrDlg .btn:disabled{opacity:.4}

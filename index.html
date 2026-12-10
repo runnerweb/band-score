@@ -195,6 +195,7 @@
     <button data-tool="hand" class="vbtn" title="확대한 악보를 끌어서 이동">이동</button>
     <div class="seg zoomctl" role="group" aria-label="확대"><button id="zOut" aria-label="축소">−</button><button id="zVal" aria-label="확대 배율 (누르면 원래대로)">100%</button><button id="zIn" aria-label="확대">+</button></div>
     <button id="inkUndo" class="vbtn">되돌리기</button>
+    <button id="inkClear" class="vbtn danger">모두 지우기</button>
     <div class="seg" id="inkLayer"><button data-layer="band" class="on">밴드 공용</button><button data-layer="me">나만 보기</button></div>
     <button id="inkDone" class="vbtn primary">완료</button>
   </div>
@@ -278,6 +279,17 @@
   <button id="selDel" class="btn danger">삭제</button>
   <button id="selDone" class="btn primary">완료</button>
 </div>
+<dialog id="inkClrDlg">
+  <form method="dialog">
+    <h2>필기 모두 지우기</h2>
+    <p id="inkClrMsg"></p>
+    <div class="row-btns col">
+      <button class="btn danger" value="page" id="inkClrPage">이 쪽만 지우기</button>
+      <button class="btn danger" value="all" id="inkClrAll">곡 전체 지우기</button>
+      <button class="btn" value="cancel">취소</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="toSetDlg">
   <form method="dialog">
     <h2 id="toSetTitle">셋리스트에 추가</h2>
