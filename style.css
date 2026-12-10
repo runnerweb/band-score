@@ -825,3 +825,6 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 #fileInfo{font-size:13px;color:var(--mute,#9a9ca3);line-height:1.4}
 #fileInfo.warn{color:#ffb4a8}
 #slimBtn{min-height:36px;font-size:14px}
+
+/* 확대 상태에서 보이는 부분만 선명하게 덧그린 캔버스 */
+.pg canvas.hi{inset:auto;pointer-events:none}

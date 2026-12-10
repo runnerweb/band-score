@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v65'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v66'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -466,7 +466,7 @@ async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = 
 
 function closeViewer() {
   if (!V.open) return;
-  V.open = false; V.token++;
+  V.open = false; V.token++; stopHi();
   if (V.inking) setInking(false);
   V.zoom = 1; stage.classList.remove('zoomed'); updateZoomUi();
   mStop();
@@ -501,11 +501,11 @@ async function drawPage(box, tok) {
   const rt = box._rt = (box._rt || 0) + 1;
   const page = await V.doc.getPage(+box.dataset.p);
   if (tok !== V.token || rt !== box._rt) return;
-  const cssW = parseFloat(box.style.width), cssH = parseFloat(box.style.height);
+  const cssW = +box.dataset.bw; // 확대 전(100%) 크기 기준. 확대한 부분은 renderHi가 화면에 보이는 만큼만 선명하게 덧그린다
   const base = page.getViewport({ scale: 1 });
-  // 화면의 실제 픽셀 밀도(폰은 3~4.5배)만큼 그려야 선명하다. 낮은 밀도 화면도 1.5배로 그려 글자를 또렷하게.
-  let s = (cssW / base.width) * Math.min(Math.max(devicePixelRatio || 1, 1.5), 4);
-  const maxPx = 16e6; // iOS 캔버스 한도(약 1,670만 픽셀) 안쪽
+  // 화면의 실제 픽셀 밀도만큼 그려야 선명하다. 낮은 밀도 화면도 1.5배로 그려 글자를 또렷하게.
+  let s = (cssW / base.width) * Math.min(Math.max(devicePixelRatio || 1, 1.5), 3);
+  const maxPx = 8e6; // 큰 캔버스는 그리기·화면 이동이 모두 느려진다
   if (base.width * base.height * s * s > maxPx) s = Math.sqrt(maxPx / (base.width * base.height));
   const vp = page.getViewport({ scale: s });
   const cv = document.createElement('canvas'); cv.className = 'pdf';
@@ -516,9 +516,49 @@ async function drawPage(box, tok) {
   drawInk(box);
 }
 
+/* 확대 상태에서는 화면에 보이는 부분(+여유)만 확대 배율로 그린다. 페이지 전체를 확대 배율로 그리면
+   캔버스가 수천만 픽셀이 되어 확대·이동이 크게 끊긴다. 끌거나 확대하는 동안은 바탕 악보가 보이고, 멈추면 선명해진다. */
+const HI_MAX = 6e6;
+let hiGen = 0;
+const hiTasks = new Set();
+function stopHi() { hiGen++; for (const t of hiTasks) t.cancel(); hiTasks.clear(); }
+function clearHi() { stopHi(); for (const h of stage.querySelectorAll('canvas.hi')) { h.width = h.height = 0; h.remove(); } }
+async function renderHi() {
+  stopHi();
+  const gen = hiGen, doc = V.doc, z = V.zoom;
+  if (!doc || !V.open) return;
+  if (z <= 1) return clearHi();
+  const r = stage.getBoundingClientRect(), mx = r.width * 0.25, my = r.height * 0.25;
+  for (const box of stage.querySelectorAll('.pg')) {
+    const br = box.getBoundingClientRect();
+    const L = Math.max(br.left, r.left - mx), T = Math.max(br.top, r.top - my), Rr = Math.min(br.right, r.right + mx), B = Math.min(br.bottom, r.bottom + my);
+    const old = box.querySelector('canvas.hi');
+    if (Rr - L < 2 || B - T < 2) { if (old) { old.width = old.height = 0; old.remove(); } continue; }
+    const x = Math.floor(L - br.left), y = Math.floor(T - br.top), w = Math.ceil(Rr - L), h = Math.ceil(B - T);
+    let d = Math.min(Math.max(devicePixelRatio || 1, 1), 3);
+    if (w * h * d * d > HI_MAX) d = Math.sqrt(HI_MAX / (w * h));
+    const page = await doc.getPage(+box.dataset.p);
+    if (gen !== hiGen) return;
+    const vp = page.getViewport({ scale: br.width / page.getViewport({ scale: 1 }).width * d });
+    const cv = document.createElement('canvas'); cv.className = 'hi';
+    cv.width = Math.round(w * d); cv.height = Math.round(h * d);
+    Object.assign(cv.style, { left: x + 'px', top: y + 'px', width: cv.width / d + 'px', height: cv.height / d + 'px' });
+    const task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: [1, 0, 0, 1, -x * d, -y * d] });
+    hiTasks.add(task);
+    try { await task.promise; } catch (_) { cv.width = cv.height = 0; return; } // 새로 확대·이동해서 취소됨
+    hiTasks.delete(task);
+    if (gen !== hiGen || !box.isConnected) { cv.width = cv.height = 0; return; }
+    const prev = box.querySelector('canvas.hi');
+    if (prev) { prev.width = prev.height = 0; prev.replaceWith(cv); } else box.querySelector('.ink').before(cv);
+  }
+}
+const scheduleHi = debounce(renderHi, 140);
+stage.addEventListener('scroll', () => { if (V.zoom > 1 && V.open) scheduleHi(); }, { passive: true });
+
 let io = null;
 async function render() {
   const tok = ++V.token;
+  stopHi();
   const doc = V.doc, n = doc.numPages;
   const W = stage.clientWidth, H = stage.clientHeight;
   if (io) { io.disconnect(); io = null; }
@@ -554,12 +594,16 @@ async function render() {
         else if (en.target.dataset.done) { delete en.target.dataset.done; en.target._rt = (en.target._rt || 0) + 1; const c = document.createElement('canvas'); c.className = 'pdf'; const o = en.target.querySelector('.pdf'); o.width = o.height = 0; o.replaceWith(c); }
       }
     }, { root: stage, rootMargin: '150% 0px' });
+    // 지금 보는 쪽을 먼저 그리고 나서 주변 쪽을 그린다(곡을 열 때 첫 화면이 빨리 뜨도록)
+    const first = boxes[V.page - 1];
+    if (first) { await drawPage(first, tok); if (tok !== V.token) return; }
     boxes.forEach(b => io.observe(b));
   }
   stage.classList.toggle('zoomed', V.zoom > 1);
   updateZoomUi();
   updateChrome();
   renderMarks();
+  if (V.zoom > 1) scheduleHi();
 }
 
 function updateChrome() {
@@ -841,12 +885,18 @@ function diffOps(prev, next) {
 
 function drawInk(box) {
   const cv = box.querySelector('.ink');
-  const w = parseFloat(box.style.width), h = parseFloat(box.style.height);
-  const dpr = Math.min(devicePixelRatio || 1, 3);
+  const p = +box.dataset.p;
+  // 필기가 없는 쪽은 캔버스를 비워 둔다(투명한 큰 캔버스도 화면 이동을 느리게 한다)
+  if (!(V.ink.band[p] || []).length && !(V.ink.me[p] || []).length && !(live.size && [...live.values()].some(l => l.page === p))) {
+    if (cv.width !== 1) { cv.width = 1; cv.height = 1; }
+    return;
+  }
+  const zk = Math.min(V.zoom, 2), w = +box.dataset.bw * zk, h = +box.dataset.bh * zk;
+  let dpr = Math.min(devicePixelRatio || 1, 3);
+  if (w * h * dpr * dpr > 5e6) dpr = Math.sqrt(5e6 / (w * h));
   if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const ctx = cv.getContext('2d');
   ctx.clearRect(0, 0, cv.width, cv.height);
-  const p = +box.dataset.p;
   for (const layer of ['band', 'me']) for (const s of V.ink[layer][p] || []) paintStroke(ctx, cv, s);
   if (live.size) drawLive(ctx, cv, p);
 }
@@ -1009,14 +1059,11 @@ const redrawZoomed = debounce(() => {
   if (!V.doc) return;
   const r = stage.getBoundingClientRect();
   for (const b of stage.querySelectorAll('.pg')) {
-    drawInk(b);
     const br = b.getBoundingClientRect();
-    const near = br.bottom > r.top - r.height && br.top < r.bottom + r.height;
-    if (near || V.mode === 'page') { delete b.dataset.done; drawPage(b, V.token); }
-    else delete b.dataset.done; // 화면 밖 페이지는 보일 때 다시 그린다
+    if (br.bottom > r.top - r.height && br.top < r.bottom + r.height) drawInk(b); // 필기 해상도만 맞춘다(먼 페이지는 그대로)
   }
-  if (io) for (const b of stage.querySelectorAll('.pg')) { io.unobserve(b); io.observe(b); }
-}, 180);
+  renderHi();
+}, 150);
 function setZoom(z, cx, cy) {
   z = Math.min(ZMAX, Math.max(ZMIN, Math.round(z * 100) / 100));
   if (!V.doc || z === V.zoom) return;
@@ -1026,6 +1073,7 @@ function setZoom(z, cx, cy) {
   const ox = stage.scrollLeft + ax, oy = stage.scrollTop + ay;
   const k = z / V.zoom;
   V.zoom = z;
+  clearHi();
   for (const b of stage.querySelectorAll('.pg')) {
     b.style.width = Math.round(b.dataset.bw * z) + 'px';
     b.style.height = Math.round(b.dataset.bh * z) + 'px';
