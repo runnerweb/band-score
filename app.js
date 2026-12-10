@@ -170,8 +170,8 @@ async function saveSet(set) {
   set.updated = Date.now();
   await DB.put('sets', set);
   if (Sync.isOn()) {
-    try { await Sync.pushSet(set); set.synced = true; await DB.put('sets', set); }
-    catch (e) { toast('셋리스트 공유 실패: ' + e.message); }
+    try { await Sync.pushSet(set); set.synced = true; set.srv = set.updated; delete set.dirty; await DB.put('sets', set); }
+    catch (e) { set.dirty = true; await DB.put('sets', set); toast('셋리스트 공유 실패(연결되면 다시 올립니다): ' + e.message); }
   }
 }
 function renderSets() {
@@ -1880,8 +1880,8 @@ async function saveEvent(e) {
   e.updated = Date.now();
   await DB.put('events', e);
   if (Sync.isOn()) {
-    try { await Sync.pushEvent(e); e.synced = true; await DB.put('events', e); }
-    catch (err) { toast('일정 공유 실패: ' + err.message, 4000); }
+    try { await Sync.pushEvent(e); e.synced = true; e.srv = e.updated; delete e.dirty; await DB.put('events', e); }
+    catch (err) { e.dirty = true; await DB.put('events', e); toast('일정 공유 실패(연결되면 다시 올립니다): ' + err.message, 4000); }
   }
 }
 let evEditing = null;
@@ -1999,7 +1999,8 @@ async function setRsvp(e, status) {
 }
 function downloadIcs(e) {
   const s = evStart(e), en = evEnd(e);
-  const f = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  // 일정 시각은 한국 시간이므로 UTC로 바꿔 적는다 (어느 나라 시간대 휴대폰에서도 같은 시각)
+  const f = d => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() - 9, d.getMinutes())).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   const x = v => String(v || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
   const set = e.setId && setById(e.setId);
   const desc = [e.memo, set && `셋리스트 ${set.name}: ${set.songIds.map(id => songById(id)?.title).filter(Boolean).join(', ')}`].filter(Boolean).join('\n');
@@ -2047,15 +2048,22 @@ async function pullEvents() {
     }
     const { events, rsvps } = await Sync.pullEvents();
     const ids = new Set(events.map(r => r.id));
-    for (const e of S.events.filter(e => e.synced && !ids.has(e.id))) { S.events = S.events.filter(x => x !== e); await DB.del('events', e.id); }
+    // 연결이 끊겨 못 올린 일정을 다시 올린다 (그 사이 밴드에서 지운 일정은 되살리지 않는다)
+    const pushed = new Set();
+    for (const e of S.events.filter(e => e.dirty && !(e.synced && !ids.has(e.id)))) {
+      try { await Sync.pushEvent(e); e.synced = true; e.srv = e.updated; delete e.dirty; await DB.put('events', e); pushed.add(e.id); } catch (_) {}
+    }
+    for (const e of S.events.filter(e => e.synced && !ids.has(e.id) && !pushed.has(e.id))) { S.events = S.events.filter(x => x !== e); await DB.del('events', e.id); }
     for (const r of events) {
       const ru = Date.parse(r.updated_at) || 0;
       const loc = S.events.find(x => x.id === r.id);
-      if (!loc || ru > (loc.updated || 0)) {
-        const meta = { id: r.id, title: r.title, kind: r.kind || (loc && loc.kind) || '합주', series: r.series || (loc && loc.series) || '', start: r.starts, end: r.ends || '', place: r.place || '', setId: r.set_id || '', memo: r.memo || '', updated: ru, synced: true };
+      if (loc && (loc.dirty || pushed.has(loc.id))) continue; // 내 변경이 우선
+      // 기기마다 시계가 달라도 놓치지 않게 서버 시각이 바뀌었는지로 판단
+      if (!loc || (loc.srv != null ? ru !== loc.srv : ru > (loc.updated || 0))) {
+        const meta = { id: r.id, srv: ru, title: r.title, kind: r.kind || (loc && loc.kind) || '합주', series: r.series || (loc && loc.series) || '', start: r.starts, end: r.ends || '', place: r.place || '', setId: r.set_id || '', memo: r.memo || '', updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.events.push(meta);
         await DB.put('events', loc || meta);
-      }
+      } else if (loc.srv == null) { loc.srv = ru; await DB.put('events', loc); }
     }
     const pend = S.rsvps.filter(r => r.pending);
     const fresh = rsvps.map(r => ({ eventId: r.event_id, name: r.name, status: r.status, updated: Date.parse(r.updated_at) || 0 }))
@@ -2361,8 +2369,8 @@ $('#pushAll').addEventListener('click', async () => {
     try { await Sync.pushSong(s, await DB.get('files', s.id)); s.synced = true; await DB.put('songs', s); }
     catch (e) { toast(`${s.title} 올리기 실패: ${e.message}`, 4000); return; }
   }
-  for (const s of sets) { try { await Sync.pushSet(s); s.synced = true; await DB.put('sets', s); } catch (_) {} }
-  for (const e of evs) { try { await Sync.pushEvent(e); e.synced = true; await DB.put('events', e); } catch (_) {} }
+  for (const s of sets) { try { await Sync.pushSet(s); s.synced = true; s.srv = s.updated; delete s.dirty; await DB.put('sets', s); } catch (_) {} }
+  for (const e of evs) { try { await Sync.pushEvent(e); e.synced = true; e.srv = e.updated; delete e.dirty; await DB.put('events', e); } catch (_) {} }
   for (const s of auds) {
     const rec = await DB.get('audio', s.id);
     if (!rec || rec.blob.size > 50 * 1024 * 1024) continue;
@@ -2408,16 +2416,20 @@ async function pullLibrary(quiet) {
       toast(`밴드 악보 받는 중 ${i + 1}/${need.length}: ${r.title}`, 60000);
       try { await DB.put('files', await Sync.download(r.id), r.id); } catch (e) { console.warn(r.title, e); }
     }
-    const setIds = new Set(sets.map(r => r.id));
-    for (const s of S.sets.filter(s => s.synced && !setIds.has(s.id))) { S.sets = S.sets.filter(x => x !== s); await DB.del('sets', s.id); }
+    const setIds = new Set(sets.map(r => r.id)), setPushed = new Set();
+    for (const s of S.sets.filter(s => s.dirty && !(s.synced && !setIds.has(s.id)))) {
+      try { await Sync.pushSet(s); s.synced = true; s.srv = s.updated; delete s.dirty; await DB.put('sets', s); setPushed.add(s.id); } catch (_) {}
+    }
+    for (const s of S.sets.filter(s => s.synced && !setIds.has(s.id) && !setPushed.has(s.id))) { S.sets = S.sets.filter(x => x !== s); await DB.del('sets', s.id); }
     for (const r of sets) {
       const ru = Date.parse(r.updated_at) || 0;
       const loc = setById(r.id);
-      if (!loc || ru > (loc.updated || 0)) {
-        const meta = { id: r.id, name: r.name, songIds: r.song_ids || [], updated: ru, synced: true };
+      if (loc && (loc.dirty || setPushed.has(loc.id))) continue;
+      if (!loc || (loc.srv != null ? ru !== loc.srv : ru > (loc.updated || 0))) {
+        const meta = { id: r.id, srv: ru, name: r.name, songIds: r.song_ids || [], updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.sets.push(meta);
         await DB.put('sets', loc || meta);
-      }
+      } else if (loc.srv == null) { loc.srv = ru; await DB.put('sets', loc); }
     }
     await pullEvents();
     if (need.length || !quiet) toast(need.length ? `악보 ${need.length}곡을 받았습니다` : '밴드 악보가 최신 상태입니다');
