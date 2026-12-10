@@ -759,27 +759,39 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 /* ---------- 시작 모션 ---------- */
 #intro{position:fixed;inset:0;z-index:100;background:#0c0d0f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;overflow:hidden;cursor:pointer;transition:opacity .42s ease,transform .42s ease}
 #intro.out{opacity:0;transform:scale(1.04);pointer-events:none}
-.in-spot{position:absolute;left:50%;top:-30%;width:150vmax;height:120vmax;transform:translateX(-50%);background:radial-gradient(closest-side,#f3f1ec1c,#f3f1ec08 55%,transparent);opacity:0;animation:inSpot 1.1s ease-out .05s forwards}
-.in-mark{position:relative;width:min(80vw,470px)}
-.in-logo{display:block;width:100%;height:auto;overflow:visible;fill:#f3f1ec;fill-rule:evenodd}
-/* 1) 집 선이 그려짐 */
-.in-hm{stroke-dasharray:1;stroke-dashoffset:1;animation:inDraw .9s cubic-bezier(.65,0,.25,1) .15s forwards}
-.in-hm2{animation-duration:.22s;animation-delay:.6s}
-/* 2) 음표가 떨어져 튕김 */
-.in-note{transform-box:fill-box;transform-origin:30% 100%;opacity:0;animation:inDrop .62s cubic-bezier(.5,0,.75,0) .8s forwards,inLand .55s ease-out 1.42s,inBeatN .42s ease-out 2.15s 2}
-.in-ring{fill:none;stroke:#e5383b;stroke-width:8;opacity:0;transform-box:fill-box;transform-origin:center;animation:inRing2 .5s ease-out 1.42s,inRing2 .42s ease-out 2.15s 2}
-/* 3) 글자가 아래에서 한 자씩 올라옴 */
-.in-row path{transform:translateY(190px);animation:inRise .55s cubic-bezier(.2,1.35,.4,1) forwards;animation-delay:calc(1.05s + var(--i)*.07s)}
-.in-row2 path{transform:translateY(200px);animation-delay:calc(1.35s + var(--i)*.07s)}
-.in-sub{margin:22px 0 0;font-size:12px;font-weight:700;letter-spacing:.42em;padding-left:.42em;color:#e5383b;opacity:0;animation:inSub .7s ease-out 2s forwards}
-@keyframes inSpot{to{opacity:1}}
+#intro{background:#f4f2ee}
+/* 1) 빨강-주황 원이 화면을 덮었다가 모서리로 빠지며 걷힘 */
+.in-wipe{position:absolute;z-index:2;left:-60vmax;top:-60vmax;width:240vmax;height:240vmax;border-radius:50%;background:linear-gradient(135deg,#ff8a3d,#ef4136 50%,#e0245e);transform-origin:25% 25%;animation:inWipe .55s cubic-bezier(.7,0,.3,1) .1s forwards}
+.in-mark{position:relative;width:min(80vw,470px);animation:inSettle .7s cubic-bezier(.3,1.3,.5,1) 2.35s both}
+.in-logo{display:block;width:100%;height:auto;overflow:visible;fill-rule:evenodd}
+/* 2) 집: 회색 밑그림이 먼저 그려지고 검정이 뒤따라감 */
+.in-hg{fill:#cfccc6}.in-hk{fill:#16171a}
+.in-mg path,.in-mk path{stroke-dasharray:1;stroke-dashoffset:1;animation:inDraw .8s cubic-bezier(.65,0,.3,1) .38s forwards}
+.in-mk path{animation-delay:.62s}
+.in-mg .in-ch{animation-duration:.2s;animation-delay:.85s}.in-mk .in-ch{animation-duration:.2s;animation-delay:1.1s}
+/* 3) 집이 찌그러졌다 펴지며 음표가 튀어나옴 + 반짝 선 */
+.in-house{transform-box:fill-box;transform-origin:50% 100%;animation:inSquash .5s cubic-bezier(.3,1.5,.5,1) 1.5s}
+.in-note{fill:url(#inGr);transform-box:fill-box;transform-origin:20% 100%;transform:scale(0);animation:inPop .6s cubic-bezier(.3,1.5,.5,1) 1.62s forwards,inBeatN .4s ease-out 2.95s}
+.in-spark path{fill:none;stroke:#ef4136;stroke-width:9;stroke-linecap:round;stroke-dasharray:60;stroke-dashoffset:60;opacity:0;animation:inSpark .45s ease-out forwards}
+.in-spark path:nth-child(1){animation-delay:2.05s}.in-spark path:nth-child(2){animation-delay:2.1s}.in-spark path:nth-child(3){animation-delay:2.15s}
+/* 4) 보조선(원·기준선)이 그려지고 글자가 한 자씩 */
+.in-guide>*{fill:none;stroke:#16171a;stroke-opacity:.16;stroke-width:2;stroke-dasharray:1;stroke-dashoffset:1;animation:inDraw .7s ease-out forwards,inFade .5s ease 3.55s forwards}
+.in-guide>:nth-child(1){animation-delay:2.3s,3.55s}.in-guide>:nth-child(2){animation-delay:2.38s,3.55s}.in-guide>:nth-child(3){animation-delay:2.46s,3.55s}.in-guide>:nth-child(n+4){animation-delay:2.5s,3.55s}
+.in-row path{fill:#ef4136;transform:translateY(190px);animation:inRise .5s cubic-bezier(.2,1.35,.4,1) forwards,inInk .35s ease forwards;animation-delay:calc(2.55s + var(--i)*.07s),calc(2.9s + var(--i)*.07s)}
+.in-row2 path{transform:translateY(200px);animation-delay:calc(2.85s + var(--i)*.07s),calc(3.2s + var(--i)*.07s)}
+.in-sub{margin:22px 0 0;font-size:12px;font-weight:700;letter-spacing:.42em;padding-left:.42em;color:#ef4136;opacity:0;animation:inSub .7s ease-out 3.4s forwards}
+@keyframes inWipe{to{transform:scale(0)}}
 @keyframes inDraw{to{stroke-dashoffset:0}}
-@keyframes inDrop{0%{opacity:0;transform:translateY(-420px) rotate(-14deg)}12%{opacity:1}100%{opacity:1;transform:translateY(0) rotate(0)}}
-@keyframes inLand{0%{transform:scale(1.14,.82)}35%{transform:translateY(-34px) scale(.95,1.07)}65%{transform:translateY(0) scale(1.04,.96)}100%{transform:none}}
+@keyframes inSettle{from{transform:scale(1.12) translateY(4%)}to{transform:none}}
+@keyframes inSquash{0%{transform:none}35%{transform:scale(1.05,.9)}70%{transform:scale(.97,1.04)}100%{transform:none}}
+@keyframes inPop{0%{transform:translate(-40%,40%) scale(0) rotate(-35deg)}60%{transform:scale(1.15) rotate(8deg)}80%{transform:scale(.94,1.05) rotate(-2deg)}100%{transform:none}}
 @keyframes inBeatN{0%{transform:scale(1.1) rotate(-4deg)}100%{transform:none}}
-@keyframes inRing2{0%{opacity:.9;transform:scale(.5)}100%{opacity:0;transform:scale(1.6)}}
+@keyframes inSpark{0%{opacity:1;stroke-dashoffset:60}60%{opacity:1;stroke-dashoffset:0}100%{opacity:0;stroke-dashoffset:-60}}
+@keyframes inFade{to{opacity:0}}
 @keyframes inRise{to{transform:none}}
+@keyframes inInk{to{fill:#16171a}}
 @keyframes inSub{from{opacity:0;letter-spacing:.8em}to{opacity:1;letter-spacing:.42em}}
 /* 움직임 줄이기 설정이면 움직임 없이 잠깐 보였다 사라짐 */
 #intro.reduce *{animation:none!important;opacity:1!important;transform:none!important;stroke-dashoffset:0!important}
-#intro.reduce .in-ring{opacity:0!important}
+#intro.reduce .in-guide,#intro.reduce .in-spark,#intro.reduce .in-wipe,#intro.reduce .in-hg{display:none}
+#intro.reduce .in-row path{fill:#16171a}
