@@ -767,11 +767,8 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 .in-wipe{position:absolute;z-index:2;left:-60vmax;top:-60vmax;width:240vmax;height:240vmax;border-radius:50%;background:linear-gradient(135deg,#ff6a45,#e5383b 55%,#c81e3a);transform-origin:25% 25%;animation:inWipe .55s cubic-bezier(.7,0,.3,1) .1s forwards}
 .in-mark{position:relative;width:min(40vw,235px);animation:inSettle .7s cubic-bezier(.3,1.3,.5,1) 2.35s both}
 .in-logo{display:block;width:100%;height:auto;overflow:visible;fill-rule:evenodd}
-/* 2) 집: 회색 밑그림이 먼저 그려지고 검정이 뒤따라감 */
+/* 2) 집: 회색 밑그림이 먼저 그려지고 흰색이 뒤따라감 (마스크 안 그리기는 사파리 호환을 위해 SVG animate로) */
 .in-hg{fill:#3a3c42}.in-hk{fill:#f3f1ec}
-.in-mg path,.in-mk path{stroke-dasharray:1;stroke-dashoffset:1;animation:inDraw .8s cubic-bezier(.65,0,.3,1) .38s forwards}
-.in-mk path{animation-delay:.62s}
-.in-mg .in-ch{animation-duration:.2s;animation-delay:.85s}.in-mk .in-ch{animation-duration:.2s;animation-delay:1.1s}
 /* 3) 집이 찌그러졌다 펴지며 음표가 튀어나옴 + 반짝 선 */
 .in-house{transform-box:fill-box;transform-origin:50% 100%;animation:inSquash .5s cubic-bezier(.3,1.5,.5,1) 1.5s}
 .in-note{fill:url(#inGr);transform-box:fill-box;transform-origin:20% 100%;transform:scale(0);animation:inPop .6s cubic-bezier(.3,1.5,.5,1) 1.62s forwards,inBeatN .4s ease-out 2.95s}
