@@ -35,7 +35,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v50'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v51'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -2764,5 +2764,9 @@ addEventListener('drop', e => {
   }
   $('#updBar').addEventListener('click', () => location.reload());
   $('#appVer').textContent = '앱 버전 ' + APP_VERSION;
+  // 시작 모션 켜기/끄기 (앱보다 먼저 읽어야 해서 localStorage에 둔다)
+  try { $('#introOn').checked = localStorage.getItem('bs-intro') !== 'off'; } catch (_) {}
+  $('#introOn').addEventListener('change', e => { try { localStorage.setItem('bs-intro', e.target.checked ? 'on' : 'off'); } catch (_) {} toast(e.target.checked ? '다음에 앱을 열 때 시작 모션이 나옵니다' : '시작 모션을 껐습니다'); });
+  $('#introPlay').addEventListener('click', () => { try { sessionStorage.removeItem('bs-intro-seen'); localStorage.setItem('bs-intro', 'on'); } catch (_) {} location.reload(); });
 })();
 }
