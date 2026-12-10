@@ -192,8 +192,21 @@ const Sync = (() => {
     ]);
     return { songs: ok(a), sets: ok(b) };
   }
-  async function download(id) {
+  // 받는 양을 보여 주려고 서명 주소로 직접 받는다. 안 되면 예전 방식으로 받는다.
+  async function download(id, onProg) {
     need();
+    if (onProg && window.ReadableStream) {
+      try {
+        const u = await client.storage.from(BUCKET).createSignedUrl(path(id), 600);
+        if (u.error || !u.data || !u.data.signedUrl) throw new Error('no url');
+        const res = await fetch(u.data.signedUrl);
+        if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+        const total = +res.headers.get('content-length') || 0, rd = res.body.getReader(), parts = [];
+        let got = 0;
+        for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; onProg(got, total); }
+        return new Blob(parts, { type: 'application/pdf' });
+      } catch (_) { /* 아래 방식으로 */ }
+    }
     return ok(await client.storage.from(BUCKET).download(path(id)));
   }
   /* 연습 음원 */

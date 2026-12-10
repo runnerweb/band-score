@@ -818,3 +818,10 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 @media (max-width:700px){#vRole button{padding:0 9px;font-size:12.5px}#vRole .fbtn{padding:0 6px 0 9px;gap:6px}}
 .lockbadge #lockOff{grid-column:1/-1;justify-self:start;margin-top:8px;pointer-events:auto;min-height:38px;font-size:14px}
 #vRole button:disabled{opacity:.4;cursor:default}
+
+/* 곡 정보: 파일 크기 · 가볍게 만들기 */
+.fileinfo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:2px 0 6px}
+.fileinfo:not(:has(:not([hidden]))){display:none}
+#fileInfo{font-size:13px;color:var(--mute,#9a9ca3);line-height:1.4}
+#fileInfo.warn{color:#ffb4a8}
+#slimBtn{min-height:36px;font-size:14px}
