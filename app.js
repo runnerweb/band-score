@@ -35,7 +35,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v60'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v61'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -351,7 +351,7 @@ async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = 
   await render();
   renderAudio(); renderLyrics();
   if (!$('#audioPanel').hidden && song.audio) audioLoad(song);
-  showChrome(true);
+  showChrome(!(remote && Date.now() - followTapAt < 6000)); // 방금 따라가기를 켰으면 메뉴를 그대로 둔다
   if (!remote) navOut();
   if (set && set.songIds[idx + 1]) loadDoc(set.songIds[idx + 1]).catch(() => {});
   if (Sync.isOn()) Sync.pullInk(id).then(rows => {
@@ -580,6 +580,7 @@ function showChrome(autoHide) {
   clearTimeout(chromeT);
   if (autoHide) chromeT = setTimeout(() => { if (!V.inking && !V.placing && $('#metro').hidden && $('#marksPanel').hidden && $('#audioPanel').hidden && $('#lyPanel').hidden) $('#viewer').classList.add('hide-chrome'); }, 3500);
 }
+$('.vtop').addEventListener('pointerdown', () => clearTimeout(chromeT));
 function toggleChrome() {
   const hidden = $('#viewer').classList.toggle('hide-chrome');
   clearTimeout(chromeT);
@@ -2508,7 +2509,7 @@ function renderSync() {
   lb.classList.toggle('on', st.role === 'lead'); lb.setAttribute('aria-pressed', st.role === 'lead');
   const fb = $('#vFollow');
   fb.classList.toggle('on', fol); fb.setAttribute('aria-pressed', fol);
-  fb.querySelector('.fst').textContent = fol ? '켬' : '끔';
+  fb.title = fol ? '따라가기 켬 (누르면 끔)' : '따라가기 끔 (누르면 켬)';
   const leader = st.members.find(m => m.role === 'lead');
   $('#vLeader').textContent = on ? (st.role === 'lead' ? '내가 리더 · 따라가기 켠 멤버가 따라옴' : leader ? `리더: ${leader.name}${fol ? '' : ' · 따라가기 끔'}` : '리더 없음') : '';
   setLock(on && st.role === 'follow' && leader ? leader.name : null);
@@ -2546,7 +2547,7 @@ for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseu
     if (!LOCK) return;
     const el = e.target && e.target.closest ? e.target : null;
     if (el && V.open && (el.closest('#stage') || el.closest('#lockZoom'))) return; // 확대·이동만 허용
-    if (el && el.closest('#lockOff')) return; // 잠금 중에도 따라가기는 끌 수 있게
+    if (el && (el.closest('#lockOff') || el.closest('#vFollow'))) return; // 잠금 중에도 따라가기는 끌 수 있게
     if (el && V.open && (el.closest('#vLyrics') || el.closest('#lyPanel'))) return; // 가사 보기·글씨 크기는 잠금 중에도 (입력은 막음)
     if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation();
   }, { capture: true, passive: false });
@@ -2671,16 +2672,18 @@ const navOut = debounce(() => {
   V.navMark = null;
 }, 120);
 /* 따라가기 켬/끔 (기기마다 기억). 끄면 리더가 있어도 잠기지 않고 리더 화면을 따라가지 않는다 */
+let followTapAt = 0;
 function followOn() { return S.cfg.follow !== undefined ? S.cfg.follow !== false : S.cfg.role !== 'free'; }
 function baseRole() { return followOn() ? 'follow' : 'free'; }
 async function setFollow(on) {
+  followTapAt = Date.now();
   S.cfg.follow = !!on; S.cfg.role = undefined; DB.put('kv', S.cfg, 'cfg');
   if (Sync.state.role !== 'lead') {
     if (!on && LOCK) quietUnlock = true;
     await Sync.setRole(baseRole()).catch(() => {});
     if (on) Sync.send('hello', {}); // 리더가 지금 화면을 다시 보내 준다
   }
-  renderSync();
+  renderSync(); showChrome(false);
   toast(on ? '따라가기를 켰습니다. 리더가 넘기는 대로 화면이 따라갑니다' : '따라가기를 껐습니다. 리더와 상관없이 혼자 봅니다');
 }
 $('#vRole').addEventListener('click', async e => {
