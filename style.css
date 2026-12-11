@@ -828,3 +828,7 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 
 /* 확대 상태에서 보이는 부분만 선명하게 덧그린 캔버스 */
 .pg canvas.hi{inset:auto;pointer-events:none}
+
+/* 확대 상태에서 보이는 부분의 필기를 선명하게 덧그린 캔버스 (아래 흐린 필기는 숨김, 터치는 아래 캔버스가 받음) */
+.pg canvas.inkhi{inset:auto;pointer-events:none}
+.pg canvas.ink.under{opacity:0}
