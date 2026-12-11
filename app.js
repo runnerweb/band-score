@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v68'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v69'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -575,13 +575,15 @@ const hiTasks = new Set();
 function stopHi() { hiGen++; for (const t of hiTasks) t.cancel(); hiTasks.clear(); }
 function dropInkHi(box) {
   const c = box.querySelector('canvas.inkhi'); if (c) { c.width = c.height = 0; c.remove(); }
-  box._ih = null; box.querySelector('.ink').classList.remove('under');
+  if (!box._ih) return;
+  box._ih = null; drawInk(box); // 가려 두었던 바탕 필기를 다시 보이게
 }
 function clearHi() {
   stopHi();
   for (const h of stage.querySelectorAll('canvas.hi')) { h.width = h.height = 0; h.remove(); }
   for (const b of stage.querySelectorAll('.pg')) if (b._ih) dropInkHi(b);
 }
+const onScreen = box => { const r = stage.getBoundingClientRect(), b = box.getBoundingClientRect(); return b.right > r.left && b.left < r.right && b.bottom > r.top && b.top < r.bottom; };
 const hasInk = p => (V.ink.band[p] || []).length || (V.ink.me[p] || []).length || (live.size && [...live.values()].some(l => l.page === p));
 function placeInkHi(box, x, y, w, h, d, bw, bh) {
   if (!hasInk(+box.dataset.p) && !V.inking) return dropInkHi(box);
@@ -589,9 +591,8 @@ function placeInkHi(box, x, y, w, h, d, bw, bh) {
   if (!cv) { cv = document.createElement('canvas'); cv.className = 'inkhi'; box.querySelector('.ink').after(cv); }
   cv.width = Math.round(w * d); cv.height = Math.round(h * d);
   Object.assign(cv.style, { left: x + 'px', top: y + 'px', width: cv.width / d + 'px', height: cv.height / d + 'px' });
-  box._ih = { x, y, d, bw, bh };
-  drawInkHi(box);
-  box.querySelector('.ink').classList.add('under'); // 흐린 바탕 필기는 숨긴다(덧그린 필기와 겹쳐 번져 보이지 않게)
+  box._ih = { x, y, w, h, d, bw, bh };
+  drawInk(box); // 바탕 필기(덧그린 영역은 비움) + 덧그린 필기
 }
 async function renderHi() {
   stopHi();
@@ -973,8 +974,9 @@ function drawInk(box) {
   ctx.clearRect(0, 0, cv.width, cv.height);
   for (const layer of ['band', 'me']) for (const s of V.ink[layer][p] || []) paintStroke(ctx, cv, s);
   if (live.size) drawLive(ctx, cv, p);
-  if (box._ih) drawInkHi(box);
-  else if (V.zoom > 1 && V.open) scheduleHi(); // 확대 중 이 쪽에 처음 쓴 필기도 곧 선명하게
+  // 덧그린 영역 아래의 흐린 바탕 필기는 지운다(겹쳐 번져 보이지 않게). 영역 밖은 남겨 이동 중에도 필기가 보인다
+  if (box._ih) { const ih = box._ih, k = cv.width / ih.bw; ctx.clearRect(ih.x * k, ih.y * k, ih.w * k, ih.h * k); drawInkHi(box); }
+  else if (V.zoom > 1 && V.open && onScreen(box)) scheduleHi(); // 확대 중 이 쪽(화면에 보이는 쪽)에 처음 쓴 필기도 곧 선명하게
 }
 // 확대 상태: 보이는 영역의 필기를 확대 배율로 그린다(영역·배율은 renderHi가 정해 box._ih에 둔다)
 function drawInkHi(box) {
