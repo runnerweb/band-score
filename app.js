@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v72'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v73'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -2607,7 +2607,7 @@ function selDecorate() {
   $('#selToSet').hidden = $('#selGroup').hidden = k !== 'songs';
   $('#selDel').textContent = k === 'setsongs' ? '셋리스트에서 빼기' : '삭제';
   $('#selHint').hidden = !n || (k !== 'songs' && k !== 'setsongs');
-  $('#selHint').textContent = k === 'songs' ? '≡ 를 끌어 폴더에 넣거나 빼세요' : '≡ 를 끌어 순서를 바꾸세요';
+  $('#selHint').textContent = k === 'songs' ? '≡ 나 길게 눌러 끌면 폴더에 넣거나 뺄 수 있습니다' : '≡ 나 길게 눌러 끌면 순서가 바뀝니다';
   $('#selToSet').disabled = $('#selDel').disabled = !n;
   $('#selGroup').disabled = n < 1;
 }
@@ -2671,7 +2671,32 @@ $('#selDel').addEventListener('click', async () => {
   renderSongs(); renderSets(); renderEvents();
 });
 /* 끌어서 옮기기(공통): 손잡이(≡)를 누른 채 끌면 따라오는 표시를 보여 주고, 화면 끝에 가까이 가면 저절로 스크롤한다 */
-let dragOn = false;
+let dragOn = false, dragEndT = 0;
+// 끄는 동안 손가락 움직임으로 화면이 스크롤되지 않게, 끝난 직후의 '누름'으로 곡이 열리지 않게
+document.addEventListener('touchmove', e => { if (dragOn && e.cancelable) e.preventDefault(); }, { passive: false });
+addEventListener('click', e => { if (e.isTrusted && Date.now() - dragEndT < 400) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+// 길게 누르면(0.45초) 끌기 시작. 그 전에 손가락이 움직이면 그냥 스크롤
+function longPress(box, rowSel, start) {
+  let t = 0, p0 = null;
+  const cancel = () => { clearTimeout(t); t = 0; p0 = null; };
+  box.addEventListener('pointerdown', e => {
+    if (e.button > 0 || dragOn || e.target.closest('.grip, [data-act=edit], [data-act=up], [data-act=down], [data-act=rm], input')) return;
+    const row = e.target.closest(rowSel); if (!row) return;
+    p0 = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    clearTimeout(t);
+    t = setTimeout(() => {
+      if (!p0) return;
+      const at = p0; cancel();
+      if (navigator.vibrate) try { navigator.vibrate(15); } catch (_) {}
+      start({ clientX: at.x, clientY: at.y, preventDefault() {}, stopPropagation() {} }, row);
+    }, 450);
+  });
+  box.addEventListener('pointermove', e => { if (p0 && e.pointerId === p0.id && Math.hypot(e.clientX - p0.x, e.clientY - p0.y) > 8) cancel(); });
+  for (const ev of ['pointerup', 'pointercancel']) box.addEventListener(ev, cancel);
+  box.addEventListener('scroll', cancel, true);
+  // 길게 누를 때 뜨는 브라우저 메뉴(뒤로·새로고침·공유 …)를 막는다
+  box.addEventListener('contextmenu', e => { if (e.target.closest(rowSel)) e.preventDefault(); });
+}
 function gripDrag(e, { label, over, drop, end }) {
   e.preventDefault(); e.stopPropagation();
   const g = document.createElement('div'); g.className = 'dragghost'; g.textContent = label; document.body.append(g);
@@ -2688,7 +2713,7 @@ function gripDrag(e, { label, over, drop, end }) {
   };
   const mv = ev => { x = ev.clientX; y = ev.clientY; place(); tgt = over(x, y); };
   const stop = async ok => {
-    dragOn = false; cancelAnimationFrame(raf);
+    dragOn = false; dragEndT = Date.now(); cancelAnimationFrame(raf);
     removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel);
     g.remove(); document.body.classList.remove('dragging-list'); end();
     if (ok && tgt) await drop(tgt);
@@ -2714,11 +2739,16 @@ async function moveToFolder(list, f, at, after) {
 }
 $('#songList').addEventListener('pointerdown', e => {
   const gp = e.target.closest('.grip'); if (!gp || SEL.kind !== 'songs' || e.button > 0) return;
-  const row = gp.closest('.row[data-id]'); if (!row || !SEL.ids.has(row.dataset.id)) return;
-  // 화면에 보이는 순서대로 옮긴다
-  const list = $$('#songList .row[data-id]').map(r => r.dataset.id).filter(id => SEL.ids.has(id)).map(songById).filter(Boolean);
-  for (const id of SEL.ids) { const s = songById(id); if (s && !list.includes(s)) list.push(s); }
+  const row = gp.closest('.row[data-id]'); if (row && SEL.ids.has(row.dataset.id)) songDrag(e, row);
+});
+longPress($('#songList'), '.row[data-id]', (e, row) => songDrag(e, row));
+function songDrag(e, row) {
+  // 고른 곡을 끌면 고른 곡 모두, 아니면 누른 곡 하나 (화면에 보이는 순서대로)
+  const grp = SEL.kind === 'songs' && SEL.ids.has(row.dataset.id);
+  const list = grp ? $$('#songList .row[data-id]').map(r => r.dataset.id).filter(id => SEL.ids.has(id)).map(songById).filter(Boolean) : [songById(row.dataset.id)].filter(Boolean);
+  if (grp) for (const id of SEL.ids) { const s = songById(id); if (s && !list.includes(s)) list.push(s); }
   if (!list.length) return;
+  const sel = SEL.kind === 'songs';
   const ids = new Set(list.map(s => s.id)), out = $('#dragOut');
   out.hidden = !list.some(folderOf); out.classList.remove('on');
   for (const r of $$('#songList .row[data-id]')) if (ids.has(r.dataset.id)) r.classList.add('lifting');
@@ -2739,27 +2769,33 @@ $('#songList').addEventListener('pointerdown', e => {
     end() { dropMarks($('#songList')); out.hidden = true; out.classList.remove('on'); },
     async drop(t) {
       if (t.song) { // 폴더 없는 곡 위: 그 곡과 함께 새 폴더로 묶기
+        if (!sel) selStart('songs');
+        for (const s of list) SEL.ids.add(s.id);
         SEL.ids.add(t.song); selDecorate(); $('#selGroup').click(); return;
       }
       if (t.out) {
         const gone = list.filter(folderOf);
         for (const s of gone) { s.folder = ''; delete s.ord; await saveSong(s); }
-        selEnd(); renderSongs(); renderSets();
+        if (sel) selEnd(); renderSongs(); renderSets();
         return toast(`악보 ${gone.length}개를 폴더에서 뺐습니다`);
       }
       const moved = list.filter(s => folderOf(s) !== t.folder).length;
       await moveToFolder(list, t.folder, t.at, t.after);
-      selEnd(); renderSongs(); renderSets();
+      if (sel) selEnd(); renderSongs(); renderSets();
       toast(moved ? `'${t.folder}'에 악보 ${moved}개를 옮겼습니다` : `'${t.folder}' 파트 순서를 바꿨습니다`);
     },
   });
-});
+}
 
 // 셋리스트: 손잡이를 끌어 순서 바꾸기(고른 곡이 있으면 고른 곡을 한꺼번에)
 $('#setSongs').addEventListener('pointerdown', e => {
   const gp = e.target.closest('.grip'); if (!gp || e.button > 0) return;
+  setDrag(e, gp.closest('.row'));
+});
+longPress($('#setSongs'), '.row[data-i]', (e, row) => setDrag(e, row));
+function setDrag(e, row) {
   const set = setById(S.openSetId); if (!set) return;
-  const i0 = +gp.closest('.row').dataset.i;
+  const i0 = +row.dataset.i;
   const group = SEL.kind === 'setsongs' && SEL.ids.has(String(i0)) ? [...SEL.ids].map(Number).sort((a, b) => a - b) : [i0];
   const gs = new Set(group);
   for (const r of $$('#setSongs .row[data-i]')) if (gs.has(+r.dataset.i)) r.classList.add('lifting');
@@ -2784,7 +2820,7 @@ $('#setSongs').addEventListener('pointerdown', e => {
       renderSets(); await saveSet(set);
     },
   });
-});
+}
 
 $('#selGroup').addEventListener('click', () => {
   const list = [...SEL.ids].map(songById).filter(Boolean); if (!list.length) return;

@@ -874,3 +874,6 @@ body.dragging-list{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .pg > .lasso polygon{fill:#1f5fd114;stroke:#1f5fd1;stroke-width:1.6;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
 .pg > .lasso .lsel{position:absolute;border:2px dashed #1f5fd1;background:#1f5fd112;border-radius:4px;box-shadow:0 0 0 1px #fffa}
 .pg > .lasso .lsel b{position:absolute;right:-10px;top:-10px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#1f5fd1;color:#fff;font-size:12px;line-height:22px;text-align:center}
+
+/* 길게 눌러 끌기: 글자 선택·iOS 길게 누름 메뉴 막기 */
+#songList .row,#setSongs .row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
