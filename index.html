@@ -133,6 +133,7 @@
       <div class="bar">
         <button id="setPlay" class="btn primary">▶ 처음부터 시작</button>
         <button id="setAdd" class="btn">곡 추가</button>
+        <button id="setSelBtn" class="btn selbtn" data-sel="setsongs">선택</button>
         <span class="grow"></span>
         <button id="setDel" class="btn ghost danger">삭제</button>
       </div>
@@ -242,6 +243,7 @@
     <button data-tool="pen" data-color="#111111" class="sw" style="--c:#111" aria-label="검은 펜"></button>
     <button data-tool="hl" data-color="#ffd400" class="sw hl" style="--c:#ffd400" aria-label="형광펜"></button>
     <div class="seg sizes" id="inkSize" role="group" aria-label="선 두께"><button data-size="0" aria-label="가늘게"><i style="--d:2px"></i></button><button data-size="1" class="on" aria-label="보통"><i style="--d:5px"></i></button><button data-size="2" aria-label="굵게"><i style="--d:9px"></i></button><button data-size="3" aria-label="아주 굵게"><i style="--d:15px"></i></button></div>
+    <button data-tool="lasso" class="vbtn" title="필기를 둘러서 고른 뒤 끌어서 옮기기">선택</button>
     <button data-tool="eraser" class="vbtn">지우개</button>
     <button data-tool="hand" class="vbtn" title="확대한 악보를 끌어서 이동">이동</button>
     <div class="seg zoomctl" role="group" aria-label="확대"><button id="zOut" aria-label="축소">−</button><button id="zVal" aria-label="확대 배율 (누르면 원래대로)">100%</button><button id="zIn" aria-label="확대">+</button></div>
@@ -323,8 +325,10 @@
 <div id="dropZone" hidden><div>PDF를 여기에 놓으세요</div></div>
 <div id="lockOv" class="lockov" hidden aria-live="polite"><div class="lockbadge"><span><b id="lockWho"></b>님이 리더입니다</span><small>리더가 풀 때까지 화면이 리더를 따라갑니다. 확대·이동과 가사 보기만 할 수 있습니다. 혼자 보려면 따라가기를 끄세요.</small><button id="lockOff" class="btn" type="button">따라가기 끄기</button><div id="lockZoom" class="seg zoomctl lockzoom" role="group" aria-label="확대"><button id="lzOut" aria-label="축소">−</button><button id="lzVal" aria-label="확대 배율 (누르면 원래대로)">100%</button><button id="lzIn" aria-label="확대">+</button></div></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="dragOut" class="dragout" hidden>여기에 놓으면 폴더에서 빼기</div>
 <div id="selBar" class="selbar" hidden role="toolbar" aria-label="선택한 항목">
   <span id="selCount" aria-live="polite"></span>
+  <span id="selHint" class="selhint" hidden></span>
   <button id="selAll" class="btn">전체 선택</button>
   <button id="selGroup" class="btn">폴더로 묶기</button>
   <button id="selToSet" class="btn">셋리스트에 추가</button>

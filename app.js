@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v71'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v72'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -58,7 +58,7 @@ async function loadAll() {
 
 /* ---------- 탭 ---------- */
 function showTab(name) {
-  if (SEL.kind && SEL.kind !== name) selEnd();
+  if (SEL.kind && SEL.kind !== name && !(SEL.kind === 'setsongs' && name === 'sets')) selEnd();
   for (const b of $$('.tabs button')) b.classList.toggle('on', b.dataset.tab === name);
   for (const v of $$('.view')) v.hidden = v.id !== 'tab-' + name;
   if (name === 'sets') renderSets();
@@ -75,7 +75,9 @@ const partName = s => (s ? (s.part || '').trim() || s.title : '');
 const songLabel = s => (s ? (folderOf(s) ? `${folderOf(s)} · ${partName(s)}` : s.title) : '');
 const PART_ORDER = ['전체', '총보', '보컬', '코러스', '기타', '리드 기타', '리듬 기타', '어쿠스틱 기타', '베이스', '키보드', '피아노', '신스', '드럼', '퍼커션', '브라스', '스트링'];
 const partRank = s => { const i = PART_ORDER.indexOf((s.part || '').trim()); return i < 0 ? 99 : i; };
-const byPart = (a, b) => partRank(a) - partRank(b) || partName(a).localeCompare(partName(b), 'ko');
+// 폴더 안 순서: 끌어서 정한 순서(ord)가 있으면 그 순서, 없으면 악기 순서
+const partKey = s => (typeof s.ord === 'number' ? s.ord : 1e6 + partRank(s));
+const byPart = (a, b) => partKey(a) - partKey(b) || partName(a).localeCompare(partName(b), 'ko');
 const folderParts = f => S.songs.filter(s => folderOf(s) === f).sort(byPart);
 // 파일 이름에서 악기 파트를 짐작한다(파트 칸 기본값)
 function guessPart(name) {
@@ -374,6 +376,7 @@ function renderSets() {
   $('#setIndex').hidden = !!open;
   $('#setDetail').hidden = !open;
   if (!open) {
+    if (SEL.kind === 'setsongs') selEnd();
     const sorted = [...S.sets].sort((a, b) => (b.updated || 0) - (a.updated || 0));
     $('#setList').innerHTML = sorted.map(s => `
       <li class="row" data-id="${esc(s.id)}">
@@ -388,14 +391,17 @@ function renderSets() {
   if (document.activeElement !== $('#setName')) $('#setName').value = open.id === freshSet ? '' : open.name;
   $('#setSongs').innerHTML = open.songIds.map((id, i) => {
     const s = songById(id);
-    return `<li class="row" data-i="${i}">
+    return `<li class="row" data-i="${i}" data-id="${i}">
       <button class="open" data-act="play"><span class="t">${esc(s ? songName(s) : '(이 기기에 없는 곡)')}</span><span class="sub">${esc([s?.key && '키 ' + s.key, s?.bpm && s.bpm + ' BPM'].filter(Boolean).join(' · '))}</span></button>
       <button class="icon" data-act="up" aria-label="위로" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button class="icon" data-act="down" aria-label="아래로" ${i === open.songIds.length - 1 ? 'disabled' : ''}>↓</button>
       <button class="icon" data-act="rm" aria-label="빼기">✕</button>
+      <span class="grip" aria-hidden="true" title="끌어서 순서 바꾸기"></span>
     </li>`;
   }).join('');
   $('#setSongsEmpty').hidden = open.songIds.length > 0;
+  $('#setSelBtn').hidden = open.songIds.length < 2 && SEL.kind !== 'setsongs';
+  if (SEL.kind === 'setsongs') selDecorate();
 }
 let freshSet = null; // 방금 만든 셋리스트: 제목 칸을 비워 안내 문구를 보여준다(제목을 안 적으면 날짜 이름을 그대로 쓴다)
 $('#newSet').addEventListener('click', async () => {
@@ -413,7 +419,7 @@ $('#setList').addEventListener('click', e => {
   if (b.dataset.act === 'play') playSet(id, 0);
   else { S.openSetId = id; renderSets(); }
 });
-$('#setBack').addEventListener('click', () => { S.openSetId = null; freshSet = null; renderSets(); });
+$('#setBack').addEventListener('click', () => { if (SEL.kind === 'setsongs') selEnd(); S.openSetId = null; freshSet = null; renderSets(); });
 $('#setName').addEventListener('change', async e => { const s = setById(S.openSetId); if (!s) return; const v = e.target.value.trim(); if (v) { s.name = v; freshSet = null; await saveSet(s); } });
 $('#setPlay').addEventListener('click', () => playSet(S.openSetId, 0));
 $('#setDel').addEventListener('click', async () => {
@@ -591,7 +597,7 @@ async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = 
 
 function closeViewer() {
   if (!V.open) return;
-  V.open = false; V.token++; stopHi();
+  V.open = false; V.token++; stopHi(); V.lsel = null;
   if (V.inking) setInking(false);
   V.zoom = 1; stage.classList.remove('zoomed'); updateZoomUi();
   mStop();
@@ -704,7 +710,7 @@ stage.addEventListener('scroll', () => { if (V.zoom > 1 && V.open) scheduleHi();
 let io = null;
 async function render() {
   const tok = ++V.token;
-  stopHi();
+  stopHi(); V.lsel = null;
   const doc = V.doc, n = doc.numPages;
   const W = stage.clientWidth, H = stage.clientHeight;
   if (io) { io.disconnect(); io = null; }
@@ -949,7 +955,8 @@ function setInking(on) {
     if (!V.zoomHint) { V.zoomHint = true; toast('두 손가락으로 벌리면 확대, 끌면 이동합니다', 3500); }
   } else {
     showChrome(true);
-    if (V.tool === 'hand') $('#inkBar [data-tool=pen]').click();
+    lassoClear();
+    if (V.tool === 'hand' || V.tool === 'lasso') $('#inkBar [data-tool=pen]').click();
   }
   if (typeof renderAudio === 'function') renderAudio();
   updateChrome();
@@ -961,6 +968,8 @@ $('#inkBar').addEventListener('click', e => {
   V.tool = b.dataset.tool;
   if (b.dataset.color) V.color = b.dataset.color;
   for (const x of $$('#inkBar [data-tool]')) x.classList.toggle('on', x === b);
+  if (V.tool !== 'lasso') lassoClear();
+  else if (!V.lassoHint) { V.lassoHint = true; toast('옮길 필기를 손가락이나 펜으로 둘러서 고른 뒤, 고른 상자를 끌어 옮기세요', 3500); }
 });
 const INK_PEN_PX = [1.2, 2.5, 4.5, 8], INK_HL_PX = [8, 14, 22, 32];
 const INK_SIZES = INK_PEN_PX;
@@ -973,11 +982,13 @@ $('#inkSize').addEventListener('click', e => { const b = e.target.closest('[data
 $('#inkLayer').addEventListener('click', e => {
   const b = e.target.closest('[data-layer]'); if (!b) return;
   V.layer = b.dataset.layer;
+  lassoClear();
   for (const x of $$('#inkLayer button')) x.classList.toggle('on', x === b);
   toast(V.layer === 'band' ? '밴드 공용 필기: 연결된 멤버 모두에게 보입니다' : '나만 보기 필기: 이 기기에만 저장됩니다');
 });
 $('#inkUndo').addEventListener('click', () => {
   const u = V.undo.pop(); if (!u) return toast('되돌릴 필기가 없습니다');
+  lassoClear();
   // 통째로 예전 상태로 되돌리지 않고 내가 바꾼 것만 되돌린다 (그 사이 다른 멤버가 그린 선은 남긴다)
   for (const x of u.multi || [u]) {
     const ops = { add: x.removed, del: x.added.map(skey) };
@@ -1038,6 +1049,7 @@ function diffOps(prev, next) {
 function drawInk(box) {
   const cv = box.querySelector('.ink');
   const p = +box.dataset.p;
+  if (V.lsel && V.lsel.page === p && !V.lmove) lassoPaint(box); // 고른 필기를 다른 멤버가 지웠으면 상자도 맞춘다
   // 필기가 없는 쪽은 캔버스를 비워 둔다(투명한 큰 캔버스도 화면 이동을 느리게 한다)
   if (!(V.ink.band[p] || []).length && !(V.ink.me[p] || []).length && !(live.size && [...live.values()].some(l => l.page === p))) {
     if (cv.width !== 1) { cv.width = 1; cv.height = 1; }
@@ -1090,6 +1102,105 @@ function paintStroke(ctx, cv, s) {
     ctx.restore();
   }
 }
+/* 필기 선택(올가미): 둘러서 고른 필기를 끌어서 옮긴다. 옮긴 선은 새 선으로 저장해 멤버 화면에서도 옮겨진다 */
+function lassoLayer(box) {
+  let o = box.querySelector(':scope > .lasso');
+  if (!o) { o = document.createElement('div'); o.className = 'lasso'; box.append(o); }
+  return o;
+}
+function lassoSel(page) {
+  const L = V.lsel; if (!L || L.page !== page) return [];
+  return strokesOf(L.layer, page).filter(s => L.keys.has(skey(s)));
+}
+function selBox(list) {
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (const s of list) {
+    const h = (s.w || 0) / 2;
+    for (let i = 0; i < s.p.length; i += 2) {
+      x0 = Math.min(x0, s.p[i] - h); x1 = Math.max(x1, s.p[i] + h);
+      y0 = Math.min(y0, s.p[i + 1] - h); y1 = Math.max(y1, s.p[i + 1] + h);
+    }
+  }
+  return { x0, y0, x1, y1 };
+}
+function lassoPaint(box, poly, objs) {
+  const o = lassoLayer(box), page = +box.dataset.p;
+  if (poly) {
+    const pts = []; for (let i = 0; i < poly.length; i += 2) pts.push(`${poly[i]},${poly[i + 1]}`);
+    o.innerHTML = `<svg viewBox="0 0 1 1" preserveAspectRatio="none"><polygon points="${pts.join(' ')}"/></svg>`;
+    return;
+  }
+  const list = objs || lassoSel(page);
+  if (!list.length) { o.innerHTML = ''; if (!objs && V.lsel && V.lsel.page === page) V.lsel = null; return; }
+  const b = selBox(list), pad = 0.008;
+  const L = Math.max(0, b.x0 - pad), T = Math.max(0, b.y0 - pad), W = Math.min(1, b.x1 + pad) - L, H = Math.min(1, b.y1 + pad) - T;
+  o.innerHTML = `<div class="lsel" style="left:${L * 100}%;top:${T * 100}%;width:${W * 100}%;height:${H * 100}%"><b>${list.length}</b></div>`;
+}
+function lassoClear() {
+  V.lsel = null; V.lmove = false;
+  for (const o of stage.querySelectorAll('.pg > .lasso')) o.innerHTML = '';
+}
+function inPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+    const xi = poly[i], yi = poly[i + 1], xj = poly[j], yj = poly[j + 1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function lassoPlace(c, d) {
+  for (const [s, base] of c.objs) s.p = base.map((v, i) => Math.round((v + d[i % 2]) * 1e4) / 1e4);
+}
+function lassoEnd(box, page, c) {
+  const lname = l => (l === 'band' ? '밴드 공용' : '나만 보기');
+  if (c.lasso === 'draw') {
+    const poly = c.poly;
+    if (poly.length < 8) { lassoClear(); return; } // 그냥 누름: 고르기 해제
+    const pick = layer => strokesOf(layer, page).filter(s => {
+      let n = 0; const m = s.p.length / 2;
+      for (let i = 0; i < s.p.length; i += 2) if (inPoly(s.p[i], s.p[i + 1], poly)) n++;
+      return m > 0 && n * 2 >= m;
+    });
+    const got = pick(V.layer);
+    if (!got.length) {
+      lassoLayer(box).innerHTML = '';
+      const other = V.layer === 'band' ? 'me' : 'band';
+      return toast(pick(other).length ? `고른 곳에는 ${lname(other)} 필기만 있습니다. 위쪽에서 '${lname(other)}'를 누른 뒤 다시 고르세요` : '둘러싼 곳에 필기가 없습니다', 3500);
+    }
+    V.lsel = { page, layer: V.layer, keys: new Set(got.map(skey)) };
+    lassoPaint(box);
+    toast(`필기 ${got.length}개를 골랐습니다 · 상자를 끌어 옮기세요 (바깥을 누르면 해제)`, 2500);
+    return;
+  }
+  V.lmove = false;
+  const r = box.getBoundingClientRect();
+  const list = strokesOf(c.layer, page), objs = [...c.objs.keys()].filter(s => list.includes(s));
+  if (Math.hypot(c.d[0] * r.width, c.d[1] * r.height) < 3 || !objs.length) { lassoPlace(c, [0, 0]); drawInk(box); lassoPaint(box); return; }
+  lassoPlace(c, c.d);
+  for (const s of objs) s.i = uid().slice(0, 12); // 옮긴 선은 새 선(멤버 화면에서 예전 자리 선은 지워지고 새 자리에 그려진다)
+  V.lsel = { page, layer: c.layer, keys: new Set(objs.map(skey)) };
+  const d = diffOps(c.prev, list);
+  if (d.added.length || d.removed.length) {
+    V.undo.push({ layer: c.layer, page, added: d.added, removed: d.removed }); if (V.undo.length > 60) V.undo.shift();
+    saveInk(page, c.layer, null, { add: d.added, del: d.removed.map(skey) });
+  }
+  drawInk(box); lassoPaint(box);
+}
+// 고른 필기 지우기: Delete 키
+addEventListener('keydown', e => {
+  if (!V.open || !V.inking || !V.lsel || !(e.key === 'Delete' || e.key === 'Backspace')) return;
+  if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return;
+  const L = V.lsel, prev = clone(strokesOf(L.layer, L.page));
+  V.ink[L.layer][L.page] = strokesOf(L.layer, L.page).filter(s => !L.keys.has(skey(s)));
+  const d = diffOps(prev, V.ink[L.layer][L.page]);
+  lassoClear();
+  if (d.removed.length) {
+    V.undo.push({ layer: L.layer, page: L.page, added: [], removed: d.removed });
+    saveInk(L.page, L.layer, null, { add: [], del: d.removed.map(skey) });
+    redrawInk(); toast(`고른 필기 ${d.removed.length}개를 지웠습니다`);
+  }
+  e.preventDefault();
+});
 function redrawInk() { for (const b of stage.children) if (b.classList.contains('pg')) drawInk(b); }
 
 const pendingInk = new Map(); // '곡|쪽' → { songId, page, strokes, sent } (곡을 바꿔도 앞 곡 필기가 제 곡으로 저장되게)
@@ -1163,6 +1274,25 @@ function bindInk(box) {
     else if (e.pointerType === 'touch' && V.penSeen) return; // 펜을 쓰면 손바닥 터치는 무시
     e.preventDefault(); e.stopPropagation();
     try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    if (V.tool === 'lasso') {
+      const pt = pos(e), list = lassoSel(page), b = list.length ? selBox(list) : null, m = 0.02;
+      if (b && pt[0] > b.x0 - m && pt[0] < b.x1 + m && pt[1] > b.y0 - m && pt[1] < b.y1 + m) {
+        const layer = V.lsel.layer;
+        cur = { id: e.pointerId, lasso: 'move', start: pt, d: [0, 0], layer, prev: clone(strokesOf(layer, page)), objs: new Map(list.map(s => [s, s.p.slice()])) };
+        V.lmove = true;
+      } else {
+        if (V.lsel) lassoClear();
+        cur = { id: e.pointerId, lasso: 'draw', poly: pt.slice() };
+        lassoPaint(box, cur.poly);
+      }
+      const mine = cur;
+      inkAbort = () => {
+        if (cur !== mine) return;
+        cur = null;
+        if (mine.lasso === 'move') { lassoPlace(mine, [0, 0]); V.lmove = false; drawInk(box); lassoPaint(box); } else lassoLayer(box).innerHTML = '';
+      };
+      return;
+    }
     const prevStrokes = clone(strokesOf(V.layer, page));
     cur = { id: e.pointerId, prev: prevStrokes };
     const layer = V.layer, mine = cur;
@@ -1188,6 +1318,17 @@ function bindInk(box) {
   cv.addEventListener('pointermove', e => {
     if (!cur || e.pointerId !== cur.id) return;
     e.preventDefault();
+    if (cur.lasso) {
+      const pt = pos(e);
+      if (cur.lasso === 'draw') {
+        const q = cur.poly, r = cv.getBoundingClientRect();
+        if (Math.hypot((pt[0] - q[q.length - 2]) * r.width, (pt[1] - q[q.length - 1]) * r.height) > 4) { q.push(...pt); lassoPaint(box, q); }
+      } else {
+        cur.d = [pt[0] - cur.start[0], pt[1] - cur.start[1]];
+        lassoPlace(cur, cur.d); drawInk(box); lassoPaint(box, null, [...cur.objs.keys()]);
+      }
+      return;
+    }
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     for (const ev of (evs.length ? evs : [e])) { const pt = pos(ev); if (cur.erase) erase(pt); else cur.s.p.push(...pt); }
     if (cur.sid) liveSend();
@@ -1195,6 +1336,7 @@ function bindInk(box) {
   });
   const end = e => {
     if (!cur || e.pointerId !== cur.id) return;
+    if (cur.lasso) { const c = cur; cur = null; inkAbort = () => {}; if (e.type === 'pointercancel') { if (c.lasso === 'move') { lassoPlace(c, [0, 0]); V.lmove = false; drawInk(box); } lassoPaint(box); } else lassoEnd(box, page, c); return; }
     clearTimeout(liveTimer); liveOut = null; inkNow = null;
     if (cur.changed) {
       const d = diffOps(cur.prev, strokesOf(V.layer, page));
@@ -2419,8 +2561,9 @@ const SEL_ROWS = {
   songs: () => $$('#songList .row[data-id]'),
   sets: () => $$('#setList .row[data-id]'),
   events: () => $$('#evListWrap .ev[data-id]'),
+  setsongs: () => $$('#setSongs .row[data-id]'),
 };
-const SEL_NAME = { songs: '곡', sets: '셋리스트', events: '일정' }, SEL_OBJ = { songs: '곡을', sets: '셋리스트를', events: '일정을' };
+const SEL_NAME = { songs: '곡', sets: '셋리스트', events: '일정', setsongs: '곡' }, SEL_OBJ = { songs: '곡을', sets: '셋리스트를', events: '일정을', setsongs: '곡을' };
 function selStart(kind) {
   if (SEL.kind) selEnd();
   SEL.kind = kind; SEL.ids.clear();
@@ -2453,6 +2596,7 @@ function selDecorate() {
     r.classList.toggle('picked', SEL.ids.has(r.dataset.id));
     r.setAttribute('aria-selected', SEL.ids.has(r.dataset.id));
     if (!r.querySelector(':scope > .selbox')) r.insertAdjacentHTML('afterbegin', '<span class="selbox" aria-hidden="true"></span>');
+    if (k === 'songs' && !r.querySelector(':scope > .grip')) r.insertAdjacentHTML('beforeend', '<span class="grip" aria-hidden="true" title="끌어서 폴더로 옮기기"></span>');
   }
   for (const b of $$('.selbtn')) { const on = b.dataset.sel === k; b.classList.toggle('on', on); b.textContent = on ? '완료' : '선택'; }
   const n = SEL.ids.size, all = rows.length > 0 && n === rows.length;
@@ -2461,14 +2605,18 @@ function selDecorate() {
   $('#selAll').textContent = all ? '선택 해제' : '전체 선택';
   $('#selAll').disabled = !rows.length;
   $('#selToSet').hidden = $('#selGroup').hidden = k !== 'songs';
+  $('#selDel').textContent = k === 'setsongs' ? '셋리스트에서 빼기' : '삭제';
+  $('#selHint').hidden = !n || (k !== 'songs' && k !== 'setsongs');
+  $('#selHint').textContent = k === 'songs' ? '≡ 를 끌어 폴더에 넣거나 빼세요' : '≡ 를 끌어 순서를 바꾸세요';
   $('#selToSet').disabled = $('#selDel').disabled = !n;
   $('#selGroup').disabled = n < 1;
 }
 // 고르는 중에는 줄을 누르면 열리지 않고 골라진다
 for (const k of Object.keys(SEL_ROWS)) {
-  const box = k === 'songs' ? $('#songList') : k === 'sets' ? $('#setList') : $('#tab-events');
+  const box = k === 'songs' ? $('#songList') : k === 'sets' ? $('#setList') : k === 'setsongs' ? $('#setSongs') : $('#tab-events');
   box.addEventListener('click', e => {
     if (SEL.kind !== k) return;
+    if (e.target.closest('.grip')) { e.preventDefault(); e.stopImmediatePropagation(); return; } // 손잡이는 끌기 전용
     const r = e.target.closest(k === 'events' ? '#evListWrap .ev[data-id]' : '.row[data-id]'); if (!r) return;
     e.preventDefault(); e.stopImmediatePropagation();
     const id = r.dataset.id;
@@ -2506,6 +2654,13 @@ $('#selDel').addEventListener('click', async () => {
       for (const e of S.events.filter(e => e.setId === s.id)) { e.setId = ''; await saveEvent(e); }
     }
     toast(`셋리스트 ${list.length}개를 삭제했습니다`);
+  } else if (k === 'setsongs') {
+    const set = setById(S.openSetId); if (!set) return;
+    const drop = new Set(ids.map(Number));
+    set.songIds = set.songIds.filter((_, i) => !drop.has(i));
+    SEL.ids.clear(); renderSets(); await saveSet(set);
+    toast(`곡 ${drop.size}개를 셋리스트에서 뺐습니다 (곡 파일은 그대로)`);
+    return;
   } else {
     const list = ids.map(id => S.events.find(e => e.id === id)).filter(Boolean);
     if (!(await ask(`선택한 일정 ${list.length}개를 삭제할까요? 멤버들의 참석 여부도 함께 지워집니다.`, `${list.length}개 삭제`))) return;
@@ -2515,6 +2670,122 @@ $('#selDel').addEventListener('click', async () => {
   SEL.ids.clear();
   renderSongs(); renderSets(); renderEvents();
 });
+/* 끌어서 옮기기(공통): 손잡이(≡)를 누른 채 끌면 따라오는 표시를 보여 주고, 화면 끝에 가까이 가면 저절로 스크롤한다 */
+let dragOn = false;
+function gripDrag(e, { label, over, drop, end }) {
+  e.preventDefault(); e.stopPropagation();
+  const g = document.createElement('div'); g.className = 'dragghost'; g.textContent = label; document.body.append(g);
+  let x = e.clientX, y = e.clientY, tgt = null, raf = 0;
+  dragOn = true; document.body.classList.add('dragging-list');
+  const place = () => { g.style.transform = `translate(${Math.min(x + 14, innerWidth - g.offsetWidth - 6)}px, ${y - 46}px)`; };
+  const tick = () => {
+    if (!dragOn) return;
+    const tb = $('.tabs').getBoundingClientRect(), lo = tb.top > innerHeight / 2 ? tb.top : innerHeight;
+    let v = 0;
+    if (y < 120) v = -Math.min(16, (120 - y) / 4); else if (y > lo - 80) v = Math.min(16, (y - (lo - 80)) / 4);
+    if (v) { const before = scrollY; scrollBy(0, v); if (scrollY !== before) tgt = over(x, y); }
+    raf = requestAnimationFrame(tick);
+  };
+  const mv = ev => { x = ev.clientX; y = ev.clientY; place(); tgt = over(x, y); };
+  const stop = async ok => {
+    dragOn = false; cancelAnimationFrame(raf);
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel);
+    g.remove(); document.body.classList.remove('dragging-list'); end();
+    if (ok && tgt) await drop(tgt);
+  };
+  const up = () => stop(true), cancel = () => stop(false);
+  addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', cancel);
+  place(); tgt = over(x, y); raf = requestAnimationFrame(tick);
+}
+const dropMarks = box => { for (const r of box.querySelectorAll('.drop-in, .drop-before, .drop-after, .lifting')) r.classList.remove('drop-in', 'drop-before', 'drop-after', 'lifting'); };
+
+// 곡 목록: 고른 곡을 폴더(곡) 줄에 놓으면 그 폴더로, 폴더 안 파트 사이에 놓으면 그 자리로, 위쪽 칸에 놓으면 폴더에서 뺀다
+async function moveToFolder(list, f, at, after) {
+  const cur = folderParts(f).filter(s => !list.includes(s));
+  let i = cur.length;
+  if (at) { const j = cur.findIndex(s => s.id === at); if (j >= 0) i = j + (after ? 1 : 0); }
+  const order = [...cur.slice(0, i), ...list, ...cur.slice(i)];
+  for (const [k, s] of order.entries()) {
+    const was = folderOf(s) === f;
+    if (!was) { s.folder = f; if (!(s.part || '').trim()) s.part = guessPart(s.title); }
+    if (!was || s.ord !== k) { s.ord = k; await saveSong(s); }
+  }
+  openFolders.add(f);
+}
+$('#songList').addEventListener('pointerdown', e => {
+  const gp = e.target.closest('.grip'); if (!gp || SEL.kind !== 'songs' || e.button > 0) return;
+  const row = gp.closest('.row[data-id]'); if (!row || !SEL.ids.has(row.dataset.id)) return;
+  // 화면에 보이는 순서대로 옮긴다
+  const list = $$('#songList .row[data-id]').map(r => r.dataset.id).filter(id => SEL.ids.has(id)).map(songById).filter(Boolean);
+  for (const id of SEL.ids) { const s = songById(id); if (s && !list.includes(s)) list.push(s); }
+  if (!list.length) return;
+  const ids = new Set(list.map(s => s.id)), out = $('#dragOut');
+  out.hidden = !list.some(folderOf); out.classList.remove('on');
+  for (const r of $$('#songList .row[data-id]')) if (ids.has(r.dataset.id)) r.classList.add('lifting');
+  gripDrag(e, {
+    label: list.length > 1 ? `악보 ${list.length}개 옮기는 중` : `'${songLabel(list[0])}' 옮기는 중`,
+    over(x, y) {
+      for (const r of $$('#songList .drop-in, #songList .drop-before, #songList .drop-after')) r.classList.remove('drop-in', 'drop-before', 'drop-after');
+      out.classList.remove('on');
+      const el = document.elementFromPoint(x, y); if (!el) return null;
+      if (!out.hidden && el.closest('#dragOut')) { out.classList.add('on'); return { out: true }; }
+      const r = el.closest('#songList .row'); if (!r) return null;
+      if (r.classList.contains('folder') || r.classList.contains('addpart')) { r.classList.add('drop-in'); return { folder: r.dataset.folder }; }
+      const s = songById(r.dataset.id); if (!s || ids.has(s.id)) return null;
+      const f = folderOf(s);
+      if (f) { const rc = r.getBoundingClientRect(), after = y > rc.top + rc.height / 2; r.classList.add(after ? 'drop-after' : 'drop-before'); return { folder: f, at: s.id, after }; }
+      r.classList.add('drop-in'); return { song: s.id };
+    },
+    end() { dropMarks($('#songList')); out.hidden = true; out.classList.remove('on'); },
+    async drop(t) {
+      if (t.song) { // 폴더 없는 곡 위: 그 곡과 함께 새 폴더로 묶기
+        SEL.ids.add(t.song); selDecorate(); $('#selGroup').click(); return;
+      }
+      if (t.out) {
+        const gone = list.filter(folderOf);
+        for (const s of gone) { s.folder = ''; delete s.ord; await saveSong(s); }
+        selEnd(); renderSongs(); renderSets();
+        return toast(`악보 ${gone.length}개를 폴더에서 뺐습니다`);
+      }
+      const moved = list.filter(s => folderOf(s) !== t.folder).length;
+      await moveToFolder(list, t.folder, t.at, t.after);
+      selEnd(); renderSongs(); renderSets();
+      toast(moved ? `'${t.folder}'에 악보 ${moved}개를 옮겼습니다` : `'${t.folder}' 파트 순서를 바꿨습니다`);
+    },
+  });
+});
+
+// 셋리스트: 손잡이를 끌어 순서 바꾸기(고른 곡이 있으면 고른 곡을 한꺼번에)
+$('#setSongs').addEventListener('pointerdown', e => {
+  const gp = e.target.closest('.grip'); if (!gp || e.button > 0) return;
+  const set = setById(S.openSetId); if (!set) return;
+  const i0 = +gp.closest('.row').dataset.i;
+  const group = SEL.kind === 'setsongs' && SEL.ids.has(String(i0)) ? [...SEL.ids].map(Number).sort((a, b) => a - b) : [i0];
+  const gs = new Set(group);
+  for (const r of $$('#setSongs .row[data-i]')) if (gs.has(+r.dataset.i)) r.classList.add('lifting');
+  gripDrag(e, {
+    label: group.length > 1 ? `${group.length}곡 옮기는 중` : `'${songName(songById(set.songIds[i0])) || '곡'}' 옮기는 중`,
+    over(x, y) {
+      for (const r of $$('#setSongs .drop-before, #setSongs .drop-after')) r.classList.remove('drop-before', 'drop-after');
+      const rows = $$('#setSongs .row[data-i]').filter(r => !gs.has(+r.dataset.i));
+      if (!rows.length) return null;
+      let k = rows.length;
+      for (let j = 0; j < rows.length; j++) { const rc = rows[j].getBoundingClientRect(); if (y < rc.top + rc.height / 2) { k = j; break; } }
+      if (k < rows.length) rows[k].classList.add('drop-before'); else rows[rows.length - 1].classList.add('drop-after');
+      return { k };
+    },
+    end() { dropMarks($('#setSongs')); },
+    async drop({ k }) {
+      const moving = group.map(i => set.songIds[i]), rest = set.songIds.filter((_, i) => !gs.has(i));
+      const next = [...rest.slice(0, k), ...moving, ...rest.slice(k)];
+      if (next.join('|') === set.songIds.join('|')) return;
+      set.songIds = next;
+      if (SEL.kind === 'setsongs') { SEL.ids.clear(); moving.forEach((_, j) => SEL.ids.add(String(k + j))); }
+      renderSets(); await saveSet(set);
+    },
+  });
+});
+
 $('#selGroup').addEventListener('click', () => {
   const list = [...SEL.ids].map(songById).filter(Boolean); if (!list.length) return;
   const have = [...new Set(list.map(folderOf).filter(Boolean))];
@@ -2535,7 +2806,7 @@ $('#grpDlg').addEventListener('close', async () => {
   if ($('#grpDlg').returnValue !== 'ok' || SEL.kind !== 'songs') return;
   const name = $('#grpName').value.trim(); if (!name) return toast('곡(폴더) 이름을 입력하세요');
   const list = [...SEL.ids].map(songById).filter(Boolean);
-  for (const s of list) { s.folder = name; if (!(s.part || '').trim()) s.part = guessPart(s.title); await saveSong(s); }
+  for (const s of list) { s.folder = name; delete s.ord; if (!(s.part || '').trim()) s.part = guessPart(s.title); await saveSong(s); }
   openFolders.add(name);
   selEnd(); renderSongs(); renderSets();
   toast(`'${name}'에 악보 ${list.length}개를 묶었습니다`);
@@ -2981,7 +3252,7 @@ async function pullLibrary(quiet) {
     for (const s of S.songs) {
       const r = byId.get(s.id);
       if (!r || s.dirty || retry.includes(s)) continue;
-      const lost = ['folder', 'part'].some(k => typeof r[k] === 'string' && !r[k] && s[k]);
+      const lost = ['folder', 'part'].some(k => typeof r[k] === 'string' && !r[k] && s[k]) || ('ord' in r && r.ord == null && typeof s.ord === 'number' && !!folderOf(s));
       if (lost && (Date.parse(r.updated_at) || 0) === s.srv) retry.push(s);
     }
     for (const s of retry) {
@@ -3000,7 +3271,7 @@ async function pullLibrary(quiet) {
       // 기기마다 시계가 달라 '내 기기 수정 시각'과 비교하면 멤버 변경을 놓칠 수 있다 → 서버 시각이 바뀌었으면 받는다
       if (loc && (loc.dirty || pushed.has(loc.id))) { /* 아직 못 올렸거나 방금 올린 내 변경은 덮어쓰지 않는다 */ }
       else if (!loc || (loc.srv != null ? ru !== loc.srv : ru > (loc.updated || 0))) {
-        const meta = { id: r.id, srv: ru, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), lyrics: typeof r.lyrics === 'string' ? r.lyrics : (loc && loc.lyrics) || '', folder: typeof r.folder === 'string' ? r.folder : (loc && loc.folder) || '', part: typeof r.part === 'string' ? r.part : (loc && loc.part) || '', updated: ru, synced: true };
+        const meta = { id: r.id, srv: ru, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), lyrics: typeof r.lyrics === 'string' ? r.lyrics : (loc && loc.lyrics) || '', folder: typeof r.folder === 'string' ? r.folder : (loc && loc.folder) || '', part: typeof r.part === 'string' ? r.part : (loc && loc.part) || '', ord: typeof r.ord === 'number' ? r.ord : 'ord' in r ? undefined : loc ? loc.ord : undefined, updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.songs.push(meta);
         await DB.put('songs', loc || meta);
       } else if (!loc.synced || loc.srv == null) { loc.synced = true; loc.srv = ru; await DB.put('songs', loc); }

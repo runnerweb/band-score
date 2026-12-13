@@ -48,6 +48,7 @@ alter table public.songs add column if not exists lyrics text;
 -- 3-3) 곡 폴더 · 악기 파트 (한 곡에 파트별 악보가 여러 개일 때 같은 폴더 이름으로 묶음)
 alter table public.songs add column if not exists folder text default '';
 alter table public.songs add column if not exists part text default '';
+alter table public.songs add column if not exists ord double precision;
 
 -- 3-2) 합주 일정
 create table if not exists public.events (

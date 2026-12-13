@@ -149,13 +149,13 @@ const Sync = (() => {
     const row = {
       id: song.id, band: cfg.band, title: song.title, artist: song.artist || '', key: song.key || '',
       bpm: song.bpm ? Number(song.bpm) : null, memo: song.memo || '', pages: song.pages || null, marks: song.marks || [],
-      audio: song.audio && !song.audio.local ? song.audio : null, lyrics: song.lyrics || '', folder: song.folder || '', part: song.part || '', updated_at: new Date(song.updated || Date.now()).toISOString(),
+      audio: song.audio && !song.audio.local ? song.audio : null, lyrics: song.lyrics || '', folder: song.folder || '', part: song.part || '', ...(typeof song.ord === 'number' ? { ord: song.ord } : {}), updated_at: new Date(song.updated || Date.now()).toISOString(),
     };
     let r = await client.from('songs').upsert(row);
     const missing = [];
     // 서버가 예전 구조(음원·가사 칸 없음)면 그 칸만 빼고 저장한 뒤 알려준다
-    for (const [col, name] of [['lyrics', '가사'], ['audio', '음원 정보'], ['folder', '곡 폴더'], ['part', '파트 이름']]) {
-      if (r.error && new RegExp(col).test(r.error.message || '')) { delete row[col]; missing.push(name); r = await client.from('songs').upsert(row); }
+    for (const [col, name] of [['lyrics', '가사'], ['audio', '음원 정보'], ['folder', '곡 폴더'], ['part', '파트 이름'], ['ord', '파트 순서']]) {
+      if (r.error && col in row && new RegExp(`\\b${col}\\b`).test(r.error.message || '')) { delete row[col]; missing.push(name); r = await client.from('songs').upsert(row); }
     }
     if (missing.length) {
       ok(r);
