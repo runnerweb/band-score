@@ -188,6 +188,22 @@ const Sync = (() => {
     ok(await client.from('setlists').delete().eq('band', cfg.band).eq('id', id));
     send('lib', {});
   }
+  // 빈 폴더(곡) 목록: 악보가 들어 있는 폴더는 곡 정보로 알 수 있고, 아직 비어 있는 폴더만 여기 있어도 된다
+  async function pushFolder(f) {
+    need();
+    ok(await client.from('folders').upsert({ id: f.id, band: cfg.band, name: f.name, updated_at: new Date(f.updated || Date.now()).toISOString() }));
+    send('lib', {});
+  }
+  async function deleteFolder(id) {
+    need();
+    ok(await client.from('folders').delete().eq('band', cfg.band).eq('id', id));
+    send('lib', {});
+  }
+  // 서버에 folders 표가 없으면(예전 supabase.sql) null
+  async function pullFolders() {
+    need();
+    try { const r = await client.from('folders').select('*').eq('band', cfg.band); return r.error ? null : r.data || []; } catch (_) { return null; }
+  }
   async function pullAll() {
     need();
     const [a, b] = await Promise.all([
@@ -268,7 +284,7 @@ const Sync = (() => {
 
   return {
     hooks, state: st, connect, disconnect, normUrl, normKey, setRole, send, isOn: on, name: () => cfg && cfg.name,
-    pushSong, uploadFile, deleteSong, pushSet, deleteSet, pullAll, download, pushInk, pullInk,
+    pushSong, uploadFile, deleteSong, pushSet, deleteSet, pushFolder, deleteFolder, pullFolders, pullAll, download, pushInk, pullInk,
     uploadAudio, downloadAudio, removeAudio, pushEvent, deleteEvent, setRsvp, pullEvents,
     get evOld() { return evOld; },
   };

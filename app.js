@@ -42,14 +42,15 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v74'; // sw.js의 VERSION과 같이 올린다
-const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
+const APP_VERSION = 'v75'; // sw.js의 VERSION과 같이 올린다
+const S = { songs: [], sets: [], folders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
 
 async function loadAll() {
   S.songs = await DB.all('songs');
   S.sets = await DB.all('sets');
+  S.folders = (await DB.get('kv', 'folders')) || [];
   S.events = await DB.all('events');
   S.rsvps = await DB.all('rsvps');
   S.cfg = (await DB.get('kv', 'cfg')) || {};
@@ -89,6 +90,21 @@ function guessPart(name) {
   return '';
 }
 const openFolders = new Set();
+// 모든 폴더 이름: 악보가 든 폴더 + 아직 빈 폴더
+const allFolderNames = () => [...new Set([...S.songs.map(folderOf), ...S.folders.map(f => f.name)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+const folderOpts = () => allFolderNames().map(x => `<option value="${esc(x)}">`).join('');
+const saveFolders = () => DB.put('kv', S.folders, 'folders');
+let folderWarned = false;
+async function folderUp(f) {
+  f.dirty = true;
+  if (Sync.isOn()) {
+    try { await Sync.pushFolder(f); f.synced = true; delete f.dirty; }
+    catch (e) {
+      if (!folderWarned) { folderWarned = true; toast('빈 폴더를 밴드 멤버와 공유하려면 Supabase SQL Editor에서 새 supabase.sql을 한 번 더 실행하세요. (지금은 이 기기에만 있음)', 6000); }
+    }
+  }
+  await saveFolders();
+}
 function songRow(s, inFolder) {
   const label = inFolder ? partName(s) : s.title, sub = inFolder ? (s.part && s.part.trim() && s.title !== s.part.trim() ? s.title : '') : s.artist;
   return `
@@ -111,6 +127,10 @@ function renderSongs() {
     const parts = folderParts(f), shown = parts.filter(hit);
     if (shown.length) items.push({ name: f, f, parts, shown });
   }
+  for (const fo of S.folders) {
+    if (seen.has(fo.name)) continue; seen.add(fo.name);
+    if (!q || fo.name.toLowerCase().includes(q)) items.push({ name: fo.name, f: fo.name, parts: [], shown: [] });
+  }
   items.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   $('#songList').innerHTML = items.map(it => {
     if (it.s) return songRow(it.s);
@@ -119,16 +139,18 @@ function renderSongs() {
     const names = it.parts.map(partName);
     return `
     <li class="row folder${open ? ' open' : ''}" data-folder="${esc(it.f)}">
-      <button class="mono fold${anyAudio ? ' has-audio' : ''}" data-act="fold" tabindex="-1" aria-hidden="true">${esc(initial(it.f))}<b class="fcount">${it.parts.length}</b></button>
-      <button class="open" data-act="fold" aria-expanded="${open ? 'true' : 'false'}"><span class="t">${esc(it.f)}</span><span class="sub">파트 ${it.parts.length}개 · ${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ' …' : ''}</span></button>
+      <button class="mono fold${anyAudio ? ' has-audio' : ''}" data-act="fold" tabindex="-1" aria-hidden="true">${esc(initial(it.f))}${it.parts.length ? `<b class="fcount">${it.parts.length}</b>` : ''}</button>
+      <button class="open" data-act="fold" aria-expanded="${open ? 'true' : 'false'}"><span class="t">${esc(it.f)}</span><span class="sub">${it.parts.length ? `파트 ${it.parts.length}개 · ${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ' …' : ''}` : '빈 폴더 · 눌러서 파트 악보를 넣으세요'}</span></button>
       <span class="meta">${shared ? '<span class="cloud">공유</span>' : ''}<span class="chev" aria-hidden="true"></span></span>
     </li>` + (open ? (q ? it.shown : it.parts).map(s => songRow(s, true)).join('') + `
-    <li class="row addpart" data-folder="${esc(it.f)}"><button class="open" data-act="addpart"><span class="t">＋ 이 곡에 파트 악보 추가</span></button></li>` : '');
+    <li class="row addpart" data-folder="${esc(it.f)}"><button class="open" data-act="addpart"><span class="t">＋ 이 곡에 파트 악보 추가</span></button></li>` + (it.parts.length ? '' : `
+    <li class="row addpart delfolder" data-folder="${esc(it.f)}"><button class="open" data-act="delfolder"><span class="t">빈 폴더 삭제</span></button></li>`) : '');
   }).join('');
-  $('#songsEmpty').hidden = S.songs.length > 0;
-  showCount('#songCount', new Set(S.songs.map(s => folderOf(s) || '\u0000' + s.id)).size, '곡');
-  $('.search').hidden = S.songs.length === 0;
-  if (S.songs.length && !items.length) $('#songList').innerHTML = '<li class="row"><span class="open mute">검색 결과가 없습니다</span></li>';
+  const any = S.songs.length + S.folders.length > 0;
+  $('#songsEmpty').hidden = any;
+  showCount('#songCount', new Set([...S.songs.map(s => folderOf(s) || '\u0000' + s.id), ...S.folders.map(f => f.name)]).size, '곡');
+  $('.search').hidden = !any;
+  if (any && !items.length) $('#songList').innerHTML = '<li class="row"><span class="open mute">검색 결과가 없습니다</span></li>';
   if (SEL.kind === 'songs') selDecorate();
 }
 $('#q').addEventListener('input', renderSongs);
@@ -137,6 +159,7 @@ $('#songList').addEventListener('click', e => {
   const row = b.closest('.row'), id = row.dataset.id;
   if (b.dataset.act === 'fold') { const f = row.dataset.folder; if (openFolders.has(f)) openFolders.delete(f); else openFolders.add(f); renderSongs(); }
   else if (b.dataset.act === 'addpart') { $('#partIn').dataset.folder = row.dataset.folder; $('#partIn').click(); }
+  else if (b.dataset.act === 'delfolder') delFolder(row.dataset.folder);
   else if (b.dataset.act === 'open') openSong(id);
   else editSong(id);
 });
@@ -181,19 +204,34 @@ $('#partIn').addEventListener('change', e => { addFiles(e.target.files, e.target
 // 폴더 추가: 곡 이름을 정하고 그 곡의 파트 PDF들을 한 번에 넣는다 (이미 있는 폴더 이름이면 그 폴더에 더한다)
 $('#newFolder').addEventListener('click', () => {
   $('#nfName').value = '';
-  $('#nfList').innerHTML = [...new Set(S.songs.map(folderOf).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('');
   $('#nfName').classList.remove('bad');
   $('#nfDlg').showModal();
   setTimeout(() => $('#nfName').focus(), 50);
 });
-function nfGo() {
+async function nfGo() {
   const name = $('#nfName').value.trim();
   if (!name) { $('#nfName').classList.add('bad'); $('#nfName').focus(); return toast('곡(폴더) 이름을 입력하세요'); }
-  if (!PDF_OK) return toast('PDF 엔진을 불러오지 못해 추가할 수 없습니다', 4000);
-  // 파일 고르기 창은 누른 그 순간에 열어야 한다(브라우저 정책)
-  $('#partIn').dataset.folder = name;
-  $('#partIn').click();
   $('#nfDlg').close('ok');
+  openFolders.add(name);
+  if (allFolderNames().includes(name)) { renderSongs(); showFolderRow(name); return toast(`'${name}' 폴더가 이미 있어 열어 두었습니다`); }
+  const f = { id: uid(), name, updated: Date.now() };
+  S.folders.push(f);
+  renderSongs(); showFolderRow(name);
+  toast(`'${name}' 폴더를 만들었습니다 · '＋ 이 곡에 파트 악보 추가'로 악보를 넣거나 곡을 길게 눌러 끌어 넣으세요`, 4000);
+  await folderUp(f);
+}
+function showFolderRow(name) {
+  const r = $$('#songList .row.folder').find(x => x.dataset.folder === name);
+  if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+async function delFolder(name) {
+  if (folderParts(name).length) return toast('악보가 들어 있는 폴더는 지울 수 없습니다. 먼저 악보를 빼거나 지우세요');
+  const list = S.folders.filter(f => f.name === name);
+  S.folders = S.folders.filter(f => f.name !== name);
+  openFolders.delete(name);
+  await saveFolders(); renderSongs();
+  toast(`'${name}' 폴더를 지웠습니다`);
+  if (Sync.isOn()) for (const f of list.filter(f => f.synced)) { try { await Sync.deleteFolder(f.id); } catch (_) {} }
 }
 $('#nfOk').addEventListener('click', nfGo);
 $('#nfName').addEventListener('input', () => $('#nfName').classList.remove('bad'));
@@ -221,7 +259,7 @@ function editSong(id, isNew = false) {
   editingId = id;
   const f = $('#songForm');
   for (const k of ['title', 'artist', 'key', 'bpm', 'memo', 'folder', 'part']) f.elements[k].value = s[k] || '';
-  $('#folderList').innerHTML = [...new Set(S.songs.map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko')).map(x => `<option value="${esc(x)}">`).join('');
+  $('#folderList').innerHTML = folderOpts();
   $('#songDel').hidden = isNew;
   showFileInfo(s);
   $('#songDlg').showModal();
@@ -2854,7 +2892,7 @@ $('#selGroup').addEventListener('click', () => {
     if (guess.length < 2) guess = ts[0];
   }
   $('#grpName').value = guess;
-  $('#grpList').innerHTML = [...new Set(S.songs.map(folderOf).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('');
+  $('#grpList').innerHTML = folderOpts();
   $('#grpNote').textContent = `악보 ${list.length}개를 한 곡(폴더)으로 묶습니다. 파트 이름은 파일 이름에서 짐작해 넣고, 곡 목록의 ⋯ 에서 바꿀 수 있습니다.`;
   $('#grpDlg').showModal();
 });
@@ -3352,6 +3390,21 @@ async function pullLibrary(quiet) {
         if (loc) Object.assign(loc, meta); else S.sets.push(meta);
         await DB.put('sets', loc || meta);
       } else if (loc.srv == null) { loc.srv = ru; await DB.put('sets', loc); }
+    }
+    // 빈 폴더: 내가 만든 것은 올리고, 다른 멤버가 만든 것은 받고, 다른 멤버가 지운 것은 지운다
+    const fr = await Sync.pullFolders();
+    if (fr) {
+      const fids = new Set(fr.map(r => r.id)), up = new Set();
+      for (const f of S.folders.filter(f => !f.synced || f.dirty)) {
+        try { await Sync.pushFolder(f); f.synced = true; delete f.dirty; up.add(f.id); } catch (_) {}
+      }
+      S.folders = S.folders.filter(f => !f.synced || fids.has(f.id) || up.has(f.id));
+      for (const r of fr) {
+        const loc = S.folders.find(f => f.id === r.id);
+        if (loc) loc.name = r.name;
+        else S.folders.push({ id: r.id, name: r.name, updated: Date.parse(r.updated_at) || 0, synced: true });
+      }
+      await saveFolders();
     }
     await pullEvents();
     if (need.length || !quiet) toast(need.length ? `악보 ${need.length}곡을 받았습니다` : '밴드 악보가 최신 상태입니다');
