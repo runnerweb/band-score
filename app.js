@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v70'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v71'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -187,7 +187,7 @@ async function saveSong(song, blob) {
     catch (e) {
       // 연결이 끊겨 못 올린 변경(구간·가사 등)은 기억해 두었다가 다음 받기 때 다시 올린다
       if (song.synced && !e.partial) { song.dirty = true; await DB.put('songs', song); }
-      else if (e.partial) { song.srv = song.updated; delete song.dirty; await DB.put('songs', song); }
+      else if (e.partial) { song.synced = true; song.srv = song.updated; delete song.dirty; await DB.put('songs', song); }
       toast('밴드에 올리지 못했습니다: ' + e.message, 4000);
     }
   }
@@ -2976,8 +2976,16 @@ async function pullLibrary(quiet) {
     const ids = new Set(songs.map(r => r.id));
     // 연결이 끊겨 못 올렸던 내 변경을 다시 올린다 (그 사이 밴드에서 지운 곡은 되살리지 않는다)
     const retry = S.songs.filter(s => s.dirty && s.synced && ids.has(s.id));
+    // 서버에 폴더·파트 칸이 없을 때 묶었던 곡: 칸이 생긴 뒤 서버 값이 비어 있고 그 뒤로 서버에서 바뀐 적이 없으면 내 값을 다시 올린다
+    const byId = new Map(songs.map(r => [r.id, r]));
+    for (const s of S.songs) {
+      const r = byId.get(s.id);
+      if (!r || s.dirty || retry.includes(s)) continue;
+      const lost = ['folder', 'part'].some(k => typeof r[k] === 'string' && !r[k] && s[k]);
+      if (lost && (Date.parse(r.updated_at) || 0) === s.srv) retry.push(s);
+    }
     for (const s of retry) {
-      try { await Sync.pushSong(s, null); s.srv = s.updated; delete s.dirty; await DB.put('songs', s); }
+      try { await Sync.pushSong(s, null); s.synced = true; s.srv = s.updated; delete s.dirty; await DB.put('songs', s); }
       catch (e) { if (e.partial) { s.srv = s.updated; delete s.dirty; await DB.put('songs', s); } }
     }
     const pushed = new Set(retry.filter(s => !s.dirty).map(s => s.id));
