@@ -122,7 +122,7 @@
 
   <section id="tab-sets" class="view" hidden>
     <div id="setIndex">
-      <div class="head"><h2>셋리스트<span id="setCount" class="count" hidden></span></h2><button class="btn selbtn" data-sel="sets">선택</button><button id="newSet" class="btn primary">새 셋리스트</button></div>
+      <div class="head"><h2>셋리스트<span id="setCount" class="count" hidden></span></h2><button class="btn selbtn" data-sel="sets">선택</button><button id="newSetFolder" class="btn">폴더 추가</button><button id="newSet" class="btn primary">새 셋리스트</button></div>
       <ul id="setList" class="list"></ul>
       <div id="setsEmpty" class="empty small"><h2>셋리스트가 없습니다</h2><p>합주나 공연 순서대로 곡을 묶어두면, 마지막 페이지에서 다음 곡으로 바로 넘어갑니다.</p></div>
     </div>
@@ -384,8 +384,8 @@
 <datalist id="partList"><option>보컬</option><option>코러스</option><option>기타</option><option>리드 기타</option><option>리듬 기타</option><option>어쿠스틱 기타</option><option>베이스</option><option>키보드</option><option>피아노</option><option>신스</option><option>드럼</option><option>퍼커션</option><option>브라스</option><option>총보</option><option>전체</option></datalist>
 <dialog id="grpDlg">
   <form method="dialog">
-    <h2>한 곡(폴더)으로 묶기</h2>
-    <label>곡(폴더) 이름<input id="grpName" list="grpList" required></label>
+    <h2 id="grpTitle">한 곡(폴더)으로 묶기</h2>
+    <label><span id="grpLbl">곡(폴더) 이름</span><input id="grpName" list="grpList" required></label>
     <datalist id="grpList"></datalist>
     <p id="grpNote" class="mute"></p>
     <div class="row-btns"><span class="grow"></span><button class="btn" value="cancel" formnovalidate>취소</button><button class="btn primary" value="ok">묶기</button></div>
@@ -393,8 +393,8 @@
 </dialog>
 <dialog id="nfDlg">
   <form method="dialog">
-    <h2>폴더(곡) 추가</h2>
-    <label>곡 이름<input id="nfName" list="nfList" placeholder="예: 갈채" autocomplete="off" enterkeyhint="next"></label>
+    <h2 id="nfTitle">폴더(곡) 추가</h2>
+    <label><span id="nfLbl">곡 이름</span><input id="nfName" list="nfList" placeholder="예: 갈채" autocomplete="off" enterkeyhint="next"></label>
     <datalist id="nfList"></datalist>
     <p id="nfMsg" class="mute">빈 폴더를 만듭니다. 만든 뒤 폴더 안 '＋ 이 곡에 파트 악보 추가'로 PDF를 넣거나, 이미 있는 악보를 길게 눌러 폴더로 끌어 넣으세요.</p>
     <div class="row-btns"><span class="grow"></span><button class="btn" value="cancel" formnovalidate>취소</button><button class="btn primary" type="button" id="nfOk">만들기</button></div>

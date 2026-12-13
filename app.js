@@ -42,8 +42,8 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v75'; // sw.js의 VERSION과 같이 올린다
-const S = { songs: [], sets: [], folders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
+const APP_VERSION = 'v76'; // sw.js의 VERSION과 같이 올린다
+const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
 
@@ -51,6 +51,7 @@ async function loadAll() {
   S.songs = await DB.all('songs');
   S.sets = await DB.all('sets');
   S.folders = (await DB.get('kv', 'folders')) || [];
+  S.setFolders = (await DB.get('kv', 'setFolders')) || [];
   S.events = await DB.all('events');
   S.rsvps = await DB.all('rsvps');
   S.cfg = (await DB.get('kv', 'cfg')) || {};
@@ -95,16 +96,21 @@ const allFolderNames = () => [...new Set([...S.songs.map(folderOf), ...S.folders
 const folderOpts = () => allFolderNames().map(x => `<option value="${esc(x)}">`).join('');
 const saveFolders = () => DB.put('kv', S.folders, 'folders');
 let folderWarned = false;
-async function folderUp(f) {
+async function folderUp(f, sets) {
   f.dirty = true;
   if (Sync.isOn()) {
-    try { await Sync.pushFolder(f); f.synced = true; delete f.dirty; }
+    try { await Sync.pushFolder(f, sets ? 'set_folders' : 'folders'); f.synced = true; delete f.dirty; }
     catch (e) {
       if (!folderWarned) { folderWarned = true; toast('빈 폴더를 밴드 멤버와 공유하려면 Supabase SQL Editor에서 새 supabase.sql을 한 번 더 실행하세요. (지금은 이 기기에만 있음)', 6000); }
     }
   }
-  await saveFolders();
+  await (sets ? saveSetFolders() : saveFolders());
 }
+/* 셋리스트 폴더: 셋리스트를 '공연', '정기 합주' 같은 폴더로 묶는다 */
+const setFolderOf = s => (s && typeof s.folder === 'string' ? s.folder.trim() : '');
+const saveSetFolders = () => DB.put('kv', S.setFolders, 'setFolders');
+const allSetFolderNames = () => [...new Set([...S.sets.map(setFolderOf), ...S.setFolders.map(f => f.name)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
+const openSetFolders = new Set();
 function songRow(s, inFolder) {
   const label = inFolder ? partName(s) : s.title, sub = inFolder ? (s.part && s.part.trim() && s.title !== s.part.trim() ? s.title : '') : s.artist;
   return `
@@ -202,16 +208,33 @@ async function addFiles(files, folder = '') {
 $('#fileIn').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
 $('#partIn').addEventListener('change', e => { addFiles(e.target.files, e.target.dataset.folder || ''); e.target.value = ''; });
 // 폴더 추가: 곡 이름을 정하고 그 곡의 파트 PDF들을 한 번에 넣는다 (이미 있는 폴더 이름이면 그 폴더에 더한다)
-$('#newFolder').addEventListener('click', () => {
+function openNf(kind) {
+  const sets = kind === 'sets';
+  $('#nfDlg').dataset.kind = kind;
+  $('#nfTitle').textContent = sets ? '셋리스트 폴더 추가' : '폴더(곡) 추가';
+  $('#nfLbl').textContent = sets ? '폴더 이름' : '곡 이름';
+  $('#nfName').placeholder = sets ? '예: 12월 공연' : '예: 갈채';
+  $('#nfMsg').textContent = sets ? '빈 폴더를 만듭니다. 만든 뒤 폴더 안 \'＋ 이 폴더에 새 셋리스트\'를 누르거나, 셋리스트를 길게 눌러 폴더로 끌어 넣으세요.' : '빈 폴더를 만듭니다. 만든 뒤 폴더 안 \'＋ 이 곡에 파트 악보 추가\'로 PDF를 넣거나, 이미 있는 악보를 길게 눌러 폴더로 끌어 넣으세요.';
   $('#nfName').value = '';
+  $('#nfList').innerHTML = (sets ? allSetFolderNames() : allFolderNames()).map(x => `<option value="${esc(x)}">`).join('');
   $('#nfName').classList.remove('bad');
   $('#nfDlg').showModal();
   setTimeout(() => $('#nfName').focus(), 50);
-});
+}
+$('#newFolder').addEventListener('click', () => openNf('songs'));
+$('#newSetFolder').addEventListener('click', () => { if (SEL.kind === 'sets') selEnd(); openNf('sets'); });
 async function nfGo() {
   const name = $('#nfName').value.trim();
   if (!name) { $('#nfName').classList.add('bad'); $('#nfName').focus(); return toast('곡(폴더) 이름을 입력하세요'); }
   $('#nfDlg').close('ok');
+  if ($('#nfDlg').dataset.kind === 'sets') {
+    openSetFolders.add(name);
+    if (allSetFolderNames().includes(name)) { renderSets(); return toast(`'${name}' 폴더가 이미 있어 열어 두었습니다`); }
+    const f = { id: uid(), name, updated: Date.now() };
+    S.setFolders.push(f); renderSets();
+    toast(`'${name}' 폴더를 만들었습니다 · 셋리스트를 길게 눌러 끌어 넣거나 폴더 안에서 새로 만드세요`, 4000);
+    return folderUp(f, true);
+  }
   openFolders.add(name);
   if (allFolderNames().includes(name)) { renderSongs(); showFolderRow(name); return toast(`'${name}' 폴더가 이미 있어 열어 두었습니다`); }
   const f = { id: uid(), name, updated: Date.now() };
@@ -223,6 +246,15 @@ async function nfGo() {
 function showFolderRow(name) {
   const r = $$('#songList .row.folder').find(x => x.dataset.folder === name);
   if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+async function delSetFolder(name) {
+  if (S.sets.some(s => setFolderOf(s) === name)) return toast('셋리스트가 들어 있는 폴더는 지울 수 없습니다. 먼저 셋리스트를 빼세요');
+  const list = S.setFolders.filter(f => f.name === name);
+  S.setFolders = S.setFolders.filter(f => f.name !== name);
+  openSetFolders.delete(name);
+  await saveSetFolders(); renderSets();
+  toast(`'${name}' 폴더를 지웠습니다`);
+  if (Sync.isOn()) for (const f of list.filter(f => f.synced)) { try { await Sync.deleteFolder(f.id, 'set_folders'); } catch (_) {} }
 }
 async function delFolder(name) {
   if (folderParts(name).length) return toast('악보가 들어 있는 폴더는 지울 수 없습니다. 먼저 악보를 빼거나 지우세요');
@@ -430,19 +462,42 @@ async function saveSet(set) {
 function showCount(sel, n, unit) { const el = $(sel); el.hidden = !n; el.textContent = n ? String(n) : ''; el.setAttribute('aria-label', n + unit); }
 function renderSets() {
   showCount('#setCount', S.sets.length, '개');
+  $('#newSetFolder').hidden = false;
   const open = S.openSetId && setById(S.openSetId);
   $('#setIndex').hidden = !!open;
   $('#setDetail').hidden = !open;
   if (!open) {
     if (SEL.kind === 'setsongs') selEnd();
     const sorted = [...S.sets].sort((a, b) => (b.updated || 0) - (a.updated || 0));
-    $('#setList').innerHTML = sorted.map(s => `
-      <li class="row" data-id="${esc(s.id)}">
+    const setRow = (s, inF) => `
+      <li class="row${inF ? ' part' : ''}" data-id="${esc(s.id)}">
         <button class="mono" data-act="open" tabindex="-1" aria-hidden="true">${s.songIds.length}</button>
         <button class="open" data-act="open"><span class="t">${esc(s.name)}</span><span class="sub">${s.songIds.length}곡 · ${esc(s.songIds.map(id => songName(songById(id))).filter(Boolean).slice(0, 3).join(', '))}${s.songIds.length > 3 ? ' …' : ''}</span></button>
         <button class="icon" data-act="play" aria-label="${esc(s.name)} 시작">▶</button>
-      </li>`).join('');
-    $('#setsEmpty').hidden = S.sets.length > 0;
+      </li>`;
+    // 최근에 바뀐 순서. 폴더는 안에서 가장 최근에 바뀐 셋리스트 기준
+    const items = [], seen = new Set();
+    for (const s of sorted) {
+      const f = setFolderOf(s);
+      if (!f) { items.push({ s, t: s.updated || 0 }); continue; }
+      if (seen.has(f)) continue; seen.add(f);
+      items.push({ f, list: sorted.filter(x => setFolderOf(x) === f).sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true })), t: s.updated || 0 });
+    }
+    for (const fo of S.setFolders) if (!seen.has(fo.name)) { seen.add(fo.name); items.push({ f: fo.name, list: [], t: fo.updated || 0 }); }
+    items.sort((a, b) => b.t - a.t);
+    $('#setList').innerHTML = items.map(it => {
+      if (it.s) return setRow(it.s);
+      const open = openSetFolders.has(it.f), n = it.list.length;
+      return `
+      <li class="row folder${open ? ' open' : ''}" data-sfolder="${esc(it.f)}">
+        <button class="mono fold" data-act="sfold" tabindex="-1" aria-hidden="true">${esc(initial(it.f))}${n ? `<b class="fcount">${n}</b>` : ''}</button>
+        <button class="open" data-act="sfold" aria-expanded="${open}"><span class="t">${esc(it.f)}</span><span class="sub">${n ? `셋리스트 ${n}개 · ${esc(it.list.slice(0, 3).map(x => x.name).join(', '))}${n > 3 ? ' …' : ''}` : '빈 폴더 · 셋리스트를 만들거나 끌어 넣으세요'}</span></button>
+        <span class="meta"><span class="chev" aria-hidden="true"></span></span>
+      </li>` + (open ? it.list.map(x => setRow(x, true)).join('') + `
+      <li class="row addpart" data-sfolder="${esc(it.f)}"><button class="open" data-act="snew"><span class="t">＋ 이 폴더에 새 셋리스트</span></button></li>` + (n ? '' : `
+      <li class="row addpart delfolder" data-sfolder="${esc(it.f)}"><button class="open" data-act="sdel"><span class="t">빈 폴더 삭제</span></button></li>`) : '');
+    }).join('');
+    $('#setsEmpty').hidden = S.sets.length + S.setFolders.length > 0;
     if (SEL.kind === 'sets') selDecorate();
     return;
   }
@@ -462,18 +517,24 @@ function renderSets() {
   if (SEL.kind === 'setsongs') selDecorate();
 }
 let freshSet = null; // 방금 만든 셋리스트: 제목 칸을 비워 안내 문구를 보여준다(제목을 안 적으면 날짜 이름을 그대로 쓴다)
-$('#newSet').addEventListener('click', async () => {
+$('#newSet').addEventListener('click', () => newSet(''));
+async function newSet(folder) {
   const d = new Date();
   const set = { id: uid(), name: `${d.getMonth() + 1}월 ${d.getDate()}일 합주`, songIds: [], updated: Date.now(), synced: false };
+  if (folder) { set.folder = folder; openSetFolders.add(folder); }
   S.sets.push(set);
   S.openSetId = set.id; freshSet = set.id;
   await saveSet(set);
   renderSets();
   pickSongs();
-});
+}
 $('#setList').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
-  const id = b.closest('.row').dataset.id;
+  const row = b.closest('.row'), f = row.dataset.sfolder;
+  if (b.dataset.act === 'sfold') { if (openSetFolders.has(f)) openSetFolders.delete(f); else openSetFolders.add(f); return renderSets(); }
+  if (b.dataset.act === 'snew') return newSet(f);
+  if (b.dataset.act === 'sdel') return delSetFolder(f);
+  const id = row.dataset.id;
   if (b.dataset.act === 'play') playSet(id, 0);
   else { S.openSetId = id; renderSets(); }
 });
@@ -2654,7 +2715,7 @@ function selDecorate() {
     r.classList.toggle('picked', SEL.ids.has(r.dataset.id));
     r.setAttribute('aria-selected', SEL.ids.has(r.dataset.id));
     if (!r.querySelector(':scope > .selbox')) r.insertAdjacentHTML('afterbegin', '<span class="selbox" aria-hidden="true"></span>');
-    if (k === 'songs' && !r.querySelector(':scope > .grip')) r.insertAdjacentHTML('beforeend', '<span class="grip" aria-hidden="true" title="끌어서 폴더로 옮기기"></span>');
+    if ((k === 'songs' || k === 'sets') && !r.querySelector(':scope > .grip')) r.insertAdjacentHTML('beforeend', '<span class="grip" aria-hidden="true" title="끌어서 폴더로 옮기기"></span>');
   }
   for (const b of $$('.selbtn')) { const on = b.dataset.sel === k; b.classList.toggle('on', on); b.textContent = on ? '완료' : '선택'; }
   const n = SEL.ids.size, all = rows.length > 0 && n === rows.length;
@@ -2662,10 +2723,11 @@ function selDecorate() {
   $('#selCount').textContent = n ? `${SEL_NAME[k]} ${n}개 선택` : `${SEL_OBJ[k]} 눌러 고르세요`;
   $('#selAll').textContent = all ? '선택 해제' : '전체 선택';
   $('#selAll').disabled = !rows.length;
-  $('#selToSet').hidden = $('#selGroup').hidden = k !== 'songs';
+  $('#selToSet').hidden = k !== 'songs';
+  $('#selGroup').hidden = k !== 'songs' && k !== 'sets';
   $('#selDel').textContent = k === 'setsongs' ? '셋리스트에서 빼기' : '삭제';
-  $('#selHint').hidden = !n || (k !== 'songs' && k !== 'setsongs');
-  $('#selHint').textContent = k === 'songs' ? '≡ 나 길게 눌러 끌면 폴더에 넣거나 뺄 수 있습니다' : '≡ 나 길게 눌러 끌면 순서가 바뀝니다';
+  $('#selHint').hidden = !n || (k !== 'songs' && k !== 'setsongs' && k !== 'sets');
+  $('#selHint').textContent = k === 'songs' || k === 'sets' ? '≡ 나 길게 눌러 끌면 폴더에 넣거나 뺄 수 있습니다' : '≡ 나 길게 눌러 끌면 순서가 바뀝니다';
   $('#selToSet').disabled = $('#selDel').disabled = !n;
   $('#selGroup').disabled = n < 1;
 }
@@ -2845,6 +2907,47 @@ function songDrag(e, row) {
   });
 }
 
+// 셋리스트 목록: 셋리스트를 폴더에 넣기·빼기
+$('#setList').addEventListener('pointerdown', e => {
+  const gp = e.target.closest('.grip'); if (!gp || SEL.kind !== 'sets' || e.button > 0) return;
+  const row = gp.closest('.row[data-id]'); if (row && SEL.ids.has(row.dataset.id)) setListDrag(e, row);
+});
+longPress($('#setList'), '.row[data-id]', (e, row) => setListDrag(e, row));
+function setListDrag(e, row) {
+  const sel = SEL.kind === 'sets', grp = sel && SEL.ids.has(row.dataset.id);
+  const list = (grp ? [...SEL.ids] : [row.dataset.id]).map(setById).filter(Boolean); if (!list.length) return;
+  const ids = new Set(list.map(x => x.id)), out = $('#dragOut');
+  out.hidden = !list.some(setFolderOf); out.classList.remove('on');
+  for (const r of $$('#setList .row[data-id]')) if (ids.has(r.dataset.id)) r.classList.add('lifting');
+  gripDrag(e, {
+    label: list.length > 1 ? `셋리스트 ${list.length}개 옮기는 중` : `'${list[0].name}' 옮기는 중`,
+    over(x, y) {
+      for (const r of $$('#setList .drop-in')) r.classList.remove('drop-in');
+      out.classList.remove('on');
+      const el = document.elementFromPoint(x, y); if (!el) return null;
+      if (!out.hidden && el.closest('#dragOut')) { out.classList.add('on'); return { out: true }; }
+      const r = el.closest('#setList .row'); if (!r) return null;
+      if (r.dataset.sfolder) { r.classList.add('drop-in'); return { folder: r.dataset.sfolder }; }
+      const t = setById(r.dataset.id); if (!t || ids.has(t.id)) return null;
+      r.classList.add('drop-in');
+      return setFolderOf(t) ? { folder: setFolderOf(t) } : { set: t.id };
+    },
+    end() { dropMarks($('#setList')); out.hidden = true; out.classList.remove('on'); },
+    async drop(t) {
+      if (t.set) { // 폴더 없는 셋리스트 위: 함께 새 폴더로 묶기
+        if (!sel) selStart('sets');
+        for (const x of list) SEL.ids.add(x.id);
+        SEL.ids.add(t.set); selDecorate(); $('#selGroup').click(); return;
+      }
+      const name = t.out ? '' : t.folder, moving = list.filter(x => setFolderOf(x) !== name);
+      for (const x of moving) { x.folder = name; await saveSet(x); }
+      if (name) openSetFolders.add(name);
+      if (sel) selEnd(); renderSets();
+      toast(name ? `'${name}' 폴더에 셋리스트 ${moving.length}개를 넣었습니다` : `셋리스트 ${moving.length}개를 폴더에서 뺐습니다`);
+    },
+  });
+}
+
 // 셋리스트: 손잡이를 끌어 순서 바꾸기(고른 곡이 있으면 고른 곡을 한꺼번에)
 $('#setSongs').addEventListener('pointerdown', e => {
   const gp = e.target.closest('.grip'); if (!gp || e.button > 0) return;
@@ -2881,6 +2984,16 @@ function setDrag(e, row) {
 }
 
 $('#selGroup').addEventListener('click', () => {
+  if (SEL.kind === 'sets') {
+    const list = [...SEL.ids].map(setById).filter(Boolean); if (!list.length) return;
+    $('#grpTitle').textContent = '셋리스트 폴더로 묶기'; $('#grpLbl').textContent = '폴더 이름';
+    $('#grpName').value = list.map(setFolderOf).find(Boolean) || '';
+    $('#grpName').placeholder = '예: 12월 공연';
+    $('#grpList').innerHTML = allSetFolderNames().map(x => `<option value="${esc(x)}">`).join('');
+    $('#grpNote').textContent = `셋리스트 ${list.length}개를 한 폴더로 묶습니다. 이미 있는 폴더 이름을 고르면 그 폴더에 들어갑니다.`;
+    return $('#grpDlg').showModal();
+  }
+  $('#grpTitle').textContent = '한 곡(폴더)으로 묶기'; $('#grpLbl').textContent = '곡(폴더) 이름'; $('#grpName').placeholder = '';
   const list = [...SEL.ids].map(songById).filter(Boolean); if (!list.length) return;
   const have = [...new Set(list.map(folderOf).filter(Boolean))];
   // 기본 이름: 이미 폴더가 있으면 그 이름, 없으면 제목들의 공통 앞부분(없으면 첫 곡 제목)
@@ -2897,6 +3010,14 @@ $('#selGroup').addEventListener('click', () => {
   $('#grpDlg').showModal();
 });
 $('#grpDlg').addEventListener('close', async () => {
+  if ($('#grpDlg').returnValue === 'ok' && SEL.kind === 'sets') {
+    const name = $('#grpName').value.trim(); if (!name) return toast('폴더 이름을 입력하세요');
+    const list = [...SEL.ids].map(setById).filter(Boolean);
+    for (const x of list) { x.folder = name; await saveSet(x); }
+    openSetFolders.add(name);
+    selEnd(); renderSets();
+    return toast(`'${name}' 폴더에 셋리스트 ${list.length}개를 묶었습니다`);
+  }
   if ($('#grpDlg').returnValue !== 'ok' || SEL.kind !== 'songs') return;
   const name = $('#grpName').value.trim(); if (!name) return toast('곡(폴더) 이름을 입력하세요');
   const list = [...SEL.ids].map(songById).filter(Boolean);
@@ -3386,25 +3507,26 @@ async function pullLibrary(quiet) {
       const loc = setById(r.id);
       if (loc && (loc.dirty || setPushed.has(loc.id))) continue;
       if (!loc || (loc.srv != null ? ru !== loc.srv : ru > (loc.updated || 0))) {
-        const meta = { id: r.id, srv: ru, name: r.name, songIds: r.song_ids || [], updated: ru, synced: true };
+        const meta = { id: r.id, srv: ru, name: r.name, songIds: r.song_ids || [], folder: typeof r.folder === 'string' ? r.folder : (loc && loc.folder) || '', updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.sets.push(meta);
         await DB.put('sets', loc || meta);
       } else if (loc.srv == null) { loc.srv = ru; await DB.put('sets', loc); }
     }
-    // 빈 폴더: 내가 만든 것은 올리고, 다른 멤버가 만든 것은 받고, 다른 멤버가 지운 것은 지운다
-    const fr = await Sync.pullFolders();
-    if (fr) {
+    // 빈 폴더(곡·셋리스트): 내가 만든 것은 올리고, 다른 멤버가 만든 것은 받고, 다른 멤버가 지운 것은 지운다
+    for (const [key, table, save] of [['folders', 'folders', saveFolders], ['setFolders', 'set_folders', saveSetFolders]]) {
+      const fr = await Sync.pullFolders(table);
+      if (!fr) continue;
       const fids = new Set(fr.map(r => r.id)), up = new Set();
-      for (const f of S.folders.filter(f => !f.synced || f.dirty)) {
-        try { await Sync.pushFolder(f); f.synced = true; delete f.dirty; up.add(f.id); } catch (_) {}
+      for (const f of S[key].filter(f => !f.synced || f.dirty)) {
+        try { await Sync.pushFolder(f, table); f.synced = true; delete f.dirty; up.add(f.id); } catch (_) {}
       }
-      S.folders = S.folders.filter(f => !f.synced || fids.has(f.id) || up.has(f.id));
+      S[key] = S[key].filter(f => !f.synced || fids.has(f.id) || up.has(f.id));
       for (const r of fr) {
-        const loc = S.folders.find(f => f.id === r.id);
+        const loc = S[key].find(f => f.id === r.id);
         if (loc) loc.name = r.name;
-        else S.folders.push({ id: r.id, name: r.name, updated: Date.parse(r.updated_at) || 0, synced: true });
+        else S[key].push({ id: r.id, name: r.name, updated: Date.parse(r.updated_at) || 0, synced: true });
       }
-      await saveFolders();
+      await save();
     }
     await pullEvents();
     if (need.length || !quiet) toast(need.length ? `악보 ${need.length}곡을 받았습니다` : '밴드 악보가 최신 상태입니다');

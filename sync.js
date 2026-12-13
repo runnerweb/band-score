@@ -180,6 +180,7 @@ const Sync = (() => {
     need();
     ok(await client.from('setlists').upsert({
       id: s.id, band: cfg.band, name: s.name, song_ids: s.songIds, updated_at: new Date(s.updated || Date.now()).toISOString(),
+      ...(s.folder ? { folder: s.folder } : 'folder' in s ? { folder: '' } : {}),
     }));
     send('lib', {});
   }
@@ -189,20 +190,20 @@ const Sync = (() => {
     send('lib', {});
   }
   // 빈 폴더(곡) 목록: 악보가 들어 있는 폴더는 곡 정보로 알 수 있고, 아직 비어 있는 폴더만 여기 있어도 된다
-  async function pushFolder(f) {
+  async function pushFolder(f, table = 'folders') {
     need();
-    ok(await client.from('folders').upsert({ id: f.id, band: cfg.band, name: f.name, updated_at: new Date(f.updated || Date.now()).toISOString() }));
+    ok(await client.from(table).upsert({ id: f.id, band: cfg.band, name: f.name, updated_at: new Date(f.updated || Date.now()).toISOString() }));
     send('lib', {});
   }
-  async function deleteFolder(id) {
+  async function deleteFolder(id, table = 'folders') {
     need();
-    ok(await client.from('folders').delete().eq('band', cfg.band).eq('id', id));
+    ok(await client.from(table).delete().eq('band', cfg.band).eq('id', id));
     send('lib', {});
   }
   // 서버에 folders 표가 없으면(예전 supabase.sql) null
-  async function pullFolders() {
+  async function pullFolders(table = 'folders') {
     need();
-    try { const r = await client.from('folders').select('*').eq('band', cfg.band); return r.error ? null : r.data || []; } catch (_) { return null; }
+    try { const r = await client.from(table).select('*').eq('band', cfg.band); return r.error ? null : r.data || []; } catch (_) { return null; }
   }
   async function pullAll() {
     need();

@@ -57,6 +57,15 @@ create table if not exists public.folders (
   updated_at  timestamptz not null default now()
 );
 create index if not exists folders_band_idx on public.folders (band);
+-- 3-5) 셋리스트 폴더 (예: '12월 공연'), 빈 셋리스트 폴더
+alter table public.setlists add column if not exists folder text default '';
+create table if not exists public.set_folders (
+  id          text primary key,
+  band        text not null,
+  name        text not null,
+  updated_at  timestamptz not null default now()
+);
+create index if not exists set_folders_band_idx on public.set_folders (band);
 
 -- 3-2) 합주 일정
 create table if not exists public.events (
@@ -93,6 +102,7 @@ alter table public.annotations enable row level security;
 alter table public.events      enable row level security;
 alter table public.rsvps       enable row level security;
 alter table public.folders     enable row level security;
+alter table public.set_folders enable row level security;
 
 drop policy if exists "band members" on public.songs;
 drop policy if exists "band members" on public.setlists;
@@ -100,18 +110,20 @@ drop policy if exists "band members" on public.annotations;
 drop policy if exists "band members" on public.events;
 drop policy if exists "band members" on public.rsvps;
 drop policy if exists "band members" on public.folders;
+drop policy if exists "band members" on public.set_folders;
 create policy "band members" on public.songs       for all to anon, authenticated using (true) with check (true);
 create policy "band members" on public.setlists    for all to anon, authenticated using (true) with check (true);
 create policy "band members" on public.annotations for all to anon, authenticated using (true) with check (true);
 create policy "band members" on public.events      for all to anon, authenticated using (true) with check (true);
 create policy "band members" on public.rsvps       for all to anon, authenticated using (true) with check (true);
 create policy "band members" on public.folders     for all to anon, authenticated using (true) with check (true);
+create policy "band members" on public.set_folders for all to anon, authenticated using (true) with check (true);
 
 -- 4-1) 테이블 사용 권한
 --    최근 Supabase 프로젝트는 SQL로 만든 테이블에 앱(Publishable key)의 접근 권한을 자동으로 주지 않습니다.
 --    이 줄이 없으면 앱에서 "permission denied for table songs" 오류가 납니다.
 grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on public.songs, public.setlists, public.annotations, public.events, public.rsvps, public.folders to anon, authenticated;
+grant select, insert, update, delete on public.songs, public.setlists, public.annotations, public.events, public.rsvps, public.folders, public.set_folders to anon, authenticated;
 
 -- 5) 악보 PDF 저장소 (비공개 버킷)
 insert into storage.buckets (id, name, public)
