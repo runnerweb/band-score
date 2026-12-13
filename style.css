@@ -877,3 +877,7 @@ body.dragging-list{user-select:none;-webkit-user-select:none;cursor:grabbing}
 
 /* 길게 눌러 끌기: 글자 선택·iOS 길게 누름 메뉴 막기 */
 #songList .row,#setSongs .row{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+#nfName.bad{border-color:var(--red);box-shadow:0 0 0 3px var(--red-glow)}
+@media (max-width:430px){#tab-songs .head{gap:8px}#tab-songs .head h2{font-size:26px;min-width:0;white-space:nowrap}#tab-songs .head .btn{padding-left:12px;padding-right:12px;font-size:15px;white-space:nowrap}}
+@media (max-width:360px){#tab-songs .head h2 .count{display:none}}

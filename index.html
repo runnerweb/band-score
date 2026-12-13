@@ -107,6 +107,7 @@
     <div class="head">
       <h2>곡<span id="songCount" class="count" hidden></span></h2>
       <button class="btn selbtn" data-sel="songs">선택</button>
+      <button id="newFolder" class="btn">폴더 추가</button>
       <label class="btn primary file">PDF 추가<input id="fileIn" type="file" accept="application/pdf,.pdf" multiple></label>
       <input id="partIn" type="file" accept="application/pdf,.pdf" multiple hidden>
     </div>
@@ -388,6 +389,15 @@
     <datalist id="grpList"></datalist>
     <p id="grpNote" class="mute"></p>
     <div class="row-btns"><span class="grow"></span><button class="btn" value="cancel" formnovalidate>취소</button><button class="btn primary" value="ok">묶기</button></div>
+  </form>
+</dialog>
+<dialog id="nfDlg">
+  <form method="dialog">
+    <h2>폴더(곡) 추가</h2>
+    <label>곡 이름<input id="nfName" list="nfList" placeholder="예: 갈채" autocomplete="off" enterkeyhint="next"></label>
+    <datalist id="nfList"></datalist>
+    <p id="nfMsg" class="mute">다음 화면에서 이 곡의 파트 악보 PDF(보컬·기타·베이스·드럼 등)를 한 번에 여러 개 고르세요. 파트 이름은 파일 이름에서 알아서 채웁니다.</p>
+    <div class="row-btns"><span class="grow"></span><button class="btn" value="cancel" formnovalidate>취소</button><button class="btn primary" type="button" id="nfOk">PDF 고르기</button></div>
   </form>
 </dialog>
 <datalist id="keys"><option>C</option><option>C#</option><option>D</option><option>Eb</option><option>E</option><option>F</option><option>F#</option><option>G</option><option>Ab</option><option>A</option><option>Bb</option><option>B</option><option>Am</option><option>Bm</option><option>C#m</option><option>Dm</option><option>Em</option><option>F#m</option><option>Gm</option></datalist>

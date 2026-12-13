@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v73'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v74'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -178,6 +178,26 @@ async function addFiles(files, folder = '') {
 }
 $('#fileIn').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
 $('#partIn').addEventListener('change', e => { addFiles(e.target.files, e.target.dataset.folder || ''); e.target.value = ''; });
+// 폴더 추가: 곡 이름을 정하고 그 곡의 파트 PDF들을 한 번에 넣는다 (이미 있는 폴더 이름이면 그 폴더에 더한다)
+$('#newFolder').addEventListener('click', () => {
+  $('#nfName').value = '';
+  $('#nfList').innerHTML = [...new Set(S.songs.map(folderOf).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('');
+  $('#nfName').classList.remove('bad');
+  $('#nfDlg').showModal();
+  setTimeout(() => $('#nfName').focus(), 50);
+});
+function nfGo() {
+  const name = $('#nfName').value.trim();
+  if (!name) { $('#nfName').classList.add('bad'); $('#nfName').focus(); return toast('곡(폴더) 이름을 입력하세요'); }
+  if (!PDF_OK) return toast('PDF 엔진을 불러오지 못해 추가할 수 없습니다', 4000);
+  // 파일 고르기 창은 누른 그 순간에 열어야 한다(브라우저 정책)
+  $('#partIn').dataset.folder = name;
+  $('#partIn').click();
+  $('#nfDlg').close('ok');
+}
+$('#nfOk').addEventListener('click', nfGo);
+$('#nfName').addEventListener('input', () => $('#nfName').classList.remove('bad'));
+$('#nfName').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); nfGo(); } });
 
 async function saveSong(song, blob) {
   song.updated = Date.now();
