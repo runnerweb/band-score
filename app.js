@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v69'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v70'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -68,33 +68,78 @@ for (const b of $$('[data-tab]')) b.addEventListener('click', () => showTab(b.da
 
 /* ---------- 곡 목록 ---------- */
 const initial = t => { const c = [...String(t || '').trim()][0] || '♪'; return c.toUpperCase(); };
+/* 곡 폴더: 한 곡에 악기 파트별 악보가 여러 개일 때 같은 '곡(폴더)' 이름으로 묶는다. 파트마다 파일·필기·구간은 따로 */
+const folderOf = s => (s && typeof s.folder === 'string' ? s.folder.trim() : '');
+const songName = s => (s ? folderOf(s) || s.title : '');
+const partName = s => (s ? (s.part || '').trim() || s.title : '');
+const songLabel = s => (s ? (folderOf(s) ? `${folderOf(s)} · ${partName(s)}` : s.title) : '');
+const PART_ORDER = ['전체', '총보', '보컬', '코러스', '기타', '리드 기타', '리듬 기타', '어쿠스틱 기타', '베이스', '키보드', '피아노', '신스', '드럼', '퍼커션', '브라스', '스트링'];
+const partRank = s => { const i = PART_ORDER.indexOf((s.part || '').trim()); return i < 0 ? 99 : i; };
+const byPart = (a, b) => partRank(a) - partRank(b) || partName(a).localeCompare(partName(b), 'ko');
+const folderParts = f => S.songs.filter(s => folderOf(s) === f).sort(byPart);
+// 파일 이름에서 악기 파트를 짐작한다(파트 칸 기본값)
+function guessPart(name) {
+  const t = String(name || '').toLowerCase();
+  const rules = [[/드럼|drum/, '드럼'], [/베이스|bass/, '베이스'], [/리드\s*기타|lead\s*(gtr|guitar)/, '리드 기타'], [/리듬\s*기타|rhythm\s*(gtr|guitar)/, '리듬 기타'], [/어쿠스틱|acoustic/, '어쿠스틱 기타'],
+    [/기타|guitar|gtr/, '기타'], [/키보드|건반|keys?\b|keyboard/, '키보드'], [/피아노|piano/, '피아노'], [/신스|synth/, '신스'], [/코러스|chorus|backing/, '코러스'], [/보컬|vocal|vox|멜로디|melody/, '보컬'],
+    [/총보|full\s*score|score/, '총보'], [/퍼커션|perc/, '퍼커션'], [/브라스|brass|horn/, '브라스'], [/스트링|string/, '스트링']];
+  for (const [re, p] of rules) if (re.test(t)) return p;
+  return '';
+}
+const openFolders = new Set();
+function songRow(s, inFolder) {
+  const label = inFolder ? partName(s) : s.title, sub = inFolder ? (s.part && s.part.trim() && s.title !== s.part.trim() ? s.title : '') : s.artist;
+  return `
+    <li class="row${inFolder ? ' part' : ''}" data-id="${esc(s.id)}">
+      <button class="mono${s.audio ? ' has-audio' : ''}" data-act="open" tabindex="-1" aria-hidden="true">${esc(initial(label))}</button>
+      <button class="open" data-act="open"><span class="t">${esc(label)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</button>
+      <span class="meta">${s.key ? `<b class="key">${esc(s.key)}</b>` : ''}${s.bpm ? `<span class="bpm">${esc(s.bpm)} BPM</span>` : ''}${s.audio ? `<span class="aud">${isYt(s.audio) ? '유튜브' : '음원'}</span>` : ''}<span class="pg-n">${esc(s.pages || '?')}쪽</span>${s.synced ? '<span class="cloud">공유</span>' : ''}</span>
+      <button class="icon" data-act="edit" aria-label="${esc(songLabel(s))} 정보 편집">⋯</button>
+    </li>`;
+}
 function renderSongs() {
   const q = $('#q').value.trim().toLowerCase();
-  const list = S.songs
-    .filter(s => !q || `${s.title} ${s.artist || ''}`.toLowerCase().includes(q))
-    .sort((a, b) => a.title.localeCompare(b.title, 'ko'));
-  $('#songList').innerHTML = list.map(s => `
-    <li class="row" data-id="${esc(s.id)}">
-      <button class="mono${s.audio ? ' has-audio' : ''}" data-act="open" tabindex="-1" aria-hidden="true">${esc(initial(s.title))}</button>
-      <button class="open" data-act="open"><span class="t">${esc(s.title)}</span>${s.artist ? `<span class="sub">${esc(s.artist)}</span>` : ''}</button>
-      <span class="meta">${s.key ? `<b class="key">${esc(s.key)}</b>` : ''}${s.bpm ? `<span class="bpm">${esc(s.bpm)} BPM</span>` : ''}${s.audio ? `<span class="aud">${isYt(s.audio) ? '유튜브' : '음원'}</span>` : ''}<span class="pg-n">${esc(s.pages || '?')}쪽</span>${s.synced ? '<span class="cloud">공유</span>' : ''}</span>
-      <button class="icon" data-act="edit" aria-label="${esc(s.title)} 정보 편집">⋯</button>
-    </li>`).join('');
+  const hit = s => !q || `${s.title} ${s.artist || ''} ${folderOf(s)} ${s.part || ''}`.toLowerCase().includes(q);
+  // 폴더 없는 곡은 한 줄, 폴더는 한 줄(누르면 파트 목록이 펼쳐짐)
+  const items = [], seen = new Set();
+  for (const s of S.songs) {
+    const f = folderOf(s);
+    if (!f) { if (hit(s)) items.push({ name: s.title, s }); continue; }
+    if (seen.has(f)) continue; seen.add(f);
+    const parts = folderParts(f), shown = parts.filter(hit);
+    if (shown.length) items.push({ name: f, f, parts, shown });
+  }
+  items.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  $('#songList').innerHTML = items.map(it => {
+    if (it.s) return songRow(it.s);
+    const open = openFolders.has(it.f) || (q && it.shown.length);
+    const anyAudio = it.parts.some(s => s.audio), shared = it.parts.some(s => s.synced);
+    const names = it.parts.map(partName);
+    return `
+    <li class="row folder${open ? ' open' : ''}" data-folder="${esc(it.f)}">
+      <button class="mono fold${anyAudio ? ' has-audio' : ''}" data-act="fold" tabindex="-1" aria-hidden="true">${esc(initial(it.f))}<b class="fcount">${it.parts.length}</b></button>
+      <button class="open" data-act="fold" aria-expanded="${open ? 'true' : 'false'}"><span class="t">${esc(it.f)}</span><span class="sub">파트 ${it.parts.length}개 · ${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ' …' : ''}</span></button>
+      <span class="meta">${shared ? '<span class="cloud">공유</span>' : ''}<span class="chev" aria-hidden="true"></span></span>
+    </li>` + (open ? (q ? it.shown : it.parts).map(s => songRow(s, true)).join('') + `
+    <li class="row addpart" data-folder="${esc(it.f)}"><button class="open" data-act="addpart"><span class="t">＋ 이 곡에 파트 악보 추가</span></button></li>` : '');
+  }).join('');
   $('#songsEmpty').hidden = S.songs.length > 0;
-  showCount('#songCount', S.songs.length, '곡');
+  showCount('#songCount', new Set(S.songs.map(s => folderOf(s) || '\u0000' + s.id)).size, '곡');
   $('.search').hidden = S.songs.length === 0;
-  if (S.songs.length && !list.length) $('#songList').innerHTML = '<li class="row"><span class="open mute">검색 결과가 없습니다</span></li>';
+  if (S.songs.length && !items.length) $('#songList').innerHTML = '<li class="row"><span class="open mute">검색 결과가 없습니다</span></li>';
   if (SEL.kind === 'songs') selDecorate();
 }
 $('#q').addEventListener('input', renderSongs);
 $('#songList').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
-  const id = b.closest('.row').dataset.id;
-  if (b.dataset.act === 'open') openSong(id);
+  const row = b.closest('.row'), id = row.dataset.id;
+  if (b.dataset.act === 'fold') { const f = row.dataset.folder; if (openFolders.has(f)) openFolders.delete(f); else openFolders.add(f); renderSongs(); }
+  else if (b.dataset.act === 'addpart') { $('#partIn').dataset.folder = row.dataset.folder; $('#partIn').click(); }
+  else if (b.dataset.act === 'open') openSong(id);
   else editSong(id);
 });
 
-async function addFiles(files) {
+async function addFiles(files, folder = '') {
   const pdfs = [...files].filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
   if (!pdfs.length) return toast('PDF 파일만 추가할 수 있습니다');
   if (!PDF_OK) return toast('PDF 엔진을 불러오지 못해 추가할 수 없습니다', 4000);
@@ -105,6 +150,11 @@ async function addFiles(files) {
       const buf = await f.arrayBuffer();
       const doc = await openPdf(new Uint8Array(buf.slice(0)));
       const song = { id: uid(), title: f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim() || '제목 없음', artist: '', key: '', bpm: '', memo: '', pages: doc.numPages, updated: Date.now(), synced: false };
+      if (folder) {
+        song.folder = folder; song.part = guessPart(song.title);
+        const first = folderParts(folder)[0]; // 같은 곡이면 아티스트·키·BPM은 이어받는다
+        if (first) { song.artist = first.artist || ''; song.key = first.key || ''; song.bpm = first.bpm || ''; }
+      }
       doc.destroy();
       const fast = await fastVersion(buf, song.pages, song.title);
       const blob = fast || new Blob([buf], { type: 'application/pdf' });
@@ -119,11 +169,13 @@ async function addFiles(files) {
       toast(`${f.name}: PDF를 열 수 없습니다`);
     }
   }
+  if (folder) openFolders.add(folder);
   renderSongs();
   if (pdfs.length === 1 && last) editSong(last.id, true);
-  else if (last) toast(`${pdfs.length}곡을 추가했습니다`);
+  else if (last) toast(folder ? `'${folder}'에 파트 ${pdfs.length}개를 추가했습니다` : `${pdfs.length}곡을 추가했습니다`);
 }
 $('#fileIn').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+$('#partIn').addEventListener('change', e => { addFiles(e.target.files, e.target.dataset.folder || ''); e.target.value = ''; });
 
 async function saveSong(song, blob) {
   song.updated = Date.now();
@@ -146,7 +198,8 @@ function editSong(id, isNew = false) {
   const s = songById(id); if (!s) return;
   editingId = id;
   const f = $('#songForm');
-  for (const k of ['title', 'artist', 'key', 'bpm', 'memo']) f.elements[k].value = s[k] || '';
+  for (const k of ['title', 'artist', 'key', 'bpm', 'memo', 'folder', 'part']) f.elements[k].value = s[k] || '';
+  $('#folderList').innerHTML = [...new Set(S.songs.map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko')).map(x => `<option value="${esc(x)}">`).join('');
   $('#songDel').hidden = isNew;
   showFileInfo(s);
   $('#songDlg').showModal();
@@ -280,6 +333,10 @@ $('#songForm').addEventListener('submit', async e => {
   s.title = f.title.value.trim() || s.title;
   s.artist = f.artist.value.trim(); s.key = f.key.value.trim();
   s.bpm = f.bpm.value ? String(Math.round(+f.bpm.value)) : ''; s.memo = f.memo.value.trim();
+  const nf = f.folder.value.trim();
+  s.part = nf ? (f.part.value.trim() || guessPart(s.title)) : f.part.value.trim();
+  s.folder = nf;
+  if (nf) openFolders.add(nf);
   $('#songDlg').close();
   await saveSong(s);
   renderSongs();
@@ -321,7 +378,7 @@ function renderSets() {
     $('#setList').innerHTML = sorted.map(s => `
       <li class="row" data-id="${esc(s.id)}">
         <button class="mono" data-act="open" tabindex="-1" aria-hidden="true">${s.songIds.length}</button>
-        <button class="open" data-act="open"><span class="t">${esc(s.name)}</span><span class="sub">${s.songIds.length}곡 · ${esc(s.songIds.map(id => songById(id)?.title).filter(Boolean).slice(0, 3).join(', '))}${s.songIds.length > 3 ? ' …' : ''}</span></button>
+        <button class="open" data-act="open"><span class="t">${esc(s.name)}</span><span class="sub">${s.songIds.length}곡 · ${esc(s.songIds.map(id => songName(songById(id))).filter(Boolean).slice(0, 3).join(', '))}${s.songIds.length > 3 ? ' …' : ''}</span></button>
         <button class="icon" data-act="play" aria-label="${esc(s.name)} 시작">▶</button>
       </li>`).join('');
     $('#setsEmpty').hidden = S.sets.length > 0;
@@ -332,7 +389,7 @@ function renderSets() {
   $('#setSongs').innerHTML = open.songIds.map((id, i) => {
     const s = songById(id);
     return `<li class="row" data-i="${i}">
-      <button class="open" data-act="play"><span class="t">${esc(s ? s.title : '(이 기기에 없는 곡)')}</span><span class="sub">${esc([s?.key && '키 ' + s.key, s?.bpm && s.bpm + ' BPM'].filter(Boolean).join(' · '))}</span></button>
+      <button class="open" data-act="play"><span class="t">${esc(s ? songName(s) : '(이 기기에 없는 곡)')}</span><span class="sub">${esc([s?.key && '키 ' + s.key, s?.bpm && s.bpm + ' BPM'].filter(Boolean).join(' · '))}</span></button>
       <button class="icon" data-act="up" aria-label="위로" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button class="icon" data-act="down" aria-label="아래로" ${i === open.songIds.length - 1 ? 'disabled' : ''}>↓</button>
       <button class="icon" data-act="rm" aria-label="빼기">✕</button>
@@ -396,7 +453,7 @@ function pickStatus() {
 }
 function renderPick() {
   $('#pickList').innerHTML = pickShown()
-    .map(s => `<li><label><input type="checkbox" value="${esc(s.id)}" ${pickSel.has(s.id) ? 'checked' : ''}><span>${esc(s.title)}${s.artist ? ` <span class="mute">· ${esc(s.artist)}</span>` : ''}</span></label></li>`).join('')
+    .map(s => `<li><label><input type="checkbox" value="${esc(s.id)}" ${pickSel.has(s.id) ? 'checked' : ''}><span>${esc(songLabel(s))}${s.artist ? ` <span class="mute">· ${esc(s.artist)}</span>` : ''}</span></label></li>`).join('')
     || `<li class="mute" style="padding:12px 4px">${S.songs.length ? '검색 결과가 없습니다.' : '먼저 곡 탭에서 PDF를 추가하세요.'}</li>`;
   pickStatus();
 }
@@ -476,9 +533,26 @@ function loadDoc(id) {
 }
 
 const heavyTold = new Set();
+// 이 기기에서 마지막으로 연 파트(곡마다, 그리고 전체 기본값). 셋리스트나 리더 따라가기로 열 때 같은 곡의 내 파트를 연다
+const PARTK = 'bs-part';
+const partPref = () => { try { return JSON.parse(localStorage.getItem(PARTK) || '{}'); } catch (_) { return {}; } };
+function rememberPart(s) {
+  const f = folderOf(s); if (!f) return;
+  const p = partPref(); p[f] = s.id; if ((s.part || '').trim()) p['*'] = s.part.trim();
+  try { localStorage.setItem(PARTK, JSON.stringify(p)); } catch (_) {}
+}
+function myPartOf(id) {
+  const s = songById(id), f = folderOf(s); if (!f) return id;
+  const parts = folderParts(f), p = partPref();
+  const byId = parts.find(x => x.id === p[f]); if (byId) return byId.id;
+  const byName = p['*'] && parts.find(x => (x.part || '').trim() === p['*']); if (byName) return byName.id;
+  return id;
+}
 async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = {}) {
+  if (set || remote) id = myPartOf(id); // 같은 곡의 다른 파트(내 악기)
   const song = songById(id);
   if (!song) return toast('이 기기에 없는 곡입니다');
+  if (!set && !remote) rememberPart(song);
   const tok = ++V.token;
   let doc;
   try { doc = await loadDoc(id); } catch (e) { return toast(e.message, 4000); }
@@ -681,7 +755,10 @@ async function render() {
 function updateChrome() {
   const s = V.song; if (!s || !V.doc) return;
   const n = V.doc.numPages;
-  $('#vTitle').textContent = s.title;
+  $('#vTitle').textContent = songName(s);
+  const parts = folderOf(s) ? folderParts(folderOf(s)) : [];
+  $('#vPart').hidden = parts.length < 2;
+  if (parts.length > 1) $('#vPart').innerHTML = parts.map(x => `<option value="${esc(x.id)}"${x.id === s.id ? ' selected' : ''}>${esc(partName(x))}</option>`).join('');
   $('#vSub').textContent = [s.artist, s.key && '키 ' + s.key, s.bpm && s.bpm + ' BPM', s.memo].filter(Boolean).join(' · ');
   const last = V.mode === 'page' && V.spread === 2 ? Math.min(n, V.page + 1) : V.page;
   $('#vPage').textContent = (last > V.page ? `${V.page}–${last}` : V.page) + ' / ' + n;
@@ -737,6 +814,8 @@ function prevSong() {
   else toast('첫 페이지입니다');
 }
 $('#vNextSong').addEventListener('click', nextSong);
+// 같은 곡의 다른 파트로 바꾸기(셋리스트 위치는 그대로)
+$('#vPart').addEventListener('change', e => { const id = e.target.value; if (!V.song || id === V.song.id) return; const s = songById(id); if (s) rememberPart(s); openSong(id, { page: 1, set: V.set, idx: V.idx }); });
 $('#vPrevSong').addEventListener('click', prevSong);
 
 let scrollRaf = 0;
@@ -2381,8 +2460,9 @@ function selDecorate() {
   $('#selCount').textContent = n ? `${SEL_NAME[k]} ${n}개 선택` : `${SEL_OBJ[k]} 눌러 고르세요`;
   $('#selAll').textContent = all ? '선택 해제' : '전체 선택';
   $('#selAll').disabled = !rows.length;
-  $('#selToSet').hidden = k !== 'songs';
+  $('#selToSet').hidden = $('#selGroup').hidden = k !== 'songs';
   $('#selToSet').disabled = $('#selDel').disabled = !n;
+  $('#selGroup').disabled = n < 1;
 }
 // 고르는 중에는 줄을 누르면 열리지 않고 골라진다
 for (const k of Object.keys(SEL_ROWS)) {
@@ -2434,6 +2514,31 @@ $('#selDel').addEventListener('click', async () => {
   }
   SEL.ids.clear();
   renderSongs(); renderSets(); renderEvents();
+});
+$('#selGroup').addEventListener('click', () => {
+  const list = [...SEL.ids].map(songById).filter(Boolean); if (!list.length) return;
+  const have = [...new Set(list.map(folderOf).filter(Boolean))];
+  // 기본 이름: 이미 폴더가 있으면 그 이름, 없으면 제목들의 공통 앞부분(없으면 첫 곡 제목)
+  let guess = have[0] || '';
+  if (!guess) {
+    const ts = list.map(s => s.title); let p = ts[0];
+    for (const t of ts) while (p && !t.startsWith(p)) p = p.slice(0, -1);
+    guess = p.replace(/[\s\-_·(\[]+$/, '').trim();
+    if (guess.length < 2) guess = ts[0];
+  }
+  $('#grpName').value = guess;
+  $('#grpList').innerHTML = [...new Set(S.songs.map(folderOf).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('');
+  $('#grpNote').textContent = `악보 ${list.length}개를 한 곡(폴더)으로 묶습니다. 파트 이름은 파일 이름에서 짐작해 넣고, 곡 목록의 ⋯ 에서 바꿀 수 있습니다.`;
+  $('#grpDlg').showModal();
+});
+$('#grpDlg').addEventListener('close', async () => {
+  if ($('#grpDlg').returnValue !== 'ok' || SEL.kind !== 'songs') return;
+  const name = $('#grpName').value.trim(); if (!name) return toast('곡(폴더) 이름을 입력하세요');
+  const list = [...SEL.ids].map(songById).filter(Boolean);
+  for (const s of list) { s.folder = name; if (!(s.part || '').trim()) s.part = guessPart(s.title); await saveSong(s); }
+  openFolders.add(name);
+  selEnd(); renderSongs(); renderSets();
+  toast(`'${name}'에 악보 ${list.length}개를 묶었습니다`);
 });
 $('#selToSet').addEventListener('click', () => {
   const n = SEL.ids.size; if (!n) return;
@@ -2793,7 +2898,7 @@ for (const t of ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseu
     if (!LOCK) return;
     const el = e.target && e.target.closest ? e.target : null;
     if (el && V.open && (el.closest('#stage') || el.closest('#lockZoom'))) return; // 확대·이동만 허용
-    if (el && (el.closest('#lockOff') || el.closest('#vFollow'))) return; // 잠금 중에도 따라가기는 끌 수 있게
+    if (el && (el.closest('#lockOff') || el.closest('#vFollow') || el.closest('#vPart'))) return; // 잠금 중에도 따라가기 끄기·내 파트 고르기는 되게
     if (el && V.open && (el.closest('#vLyrics') || el.closest('#lyPanel'))) return; // 가사 보기·글씨 크기는 잠금 중에도 (입력은 막음)
     if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation();
   }, { capture: true, passive: false });
@@ -2887,7 +2992,7 @@ async function pullLibrary(quiet) {
       // 기기마다 시계가 달라 '내 기기 수정 시각'과 비교하면 멤버 변경을 놓칠 수 있다 → 서버 시각이 바뀌었으면 받는다
       if (loc && (loc.dirty || pushed.has(loc.id))) { /* 아직 못 올렸거나 방금 올린 내 변경은 덮어쓰지 않는다 */ }
       else if (!loc || (loc.srv != null ? ru !== loc.srv : ru > (loc.updated || 0))) {
-        const meta = { id: r.id, srv: ru, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), lyrics: typeof r.lyrics === 'string' ? r.lyrics : (loc && loc.lyrics) || '', updated: ru, synced: true };
+        const meta = { id: r.id, srv: ru, title: r.title, artist: r.artist || '', key: r.key || '', bpm: r.bpm ? String(r.bpm) : '', memo: r.memo || '', pages: r.pages || 0, marks: Array.isArray(r.marks) ? r.marks : [], audio: r.audio || (loc && loc.audio && loc.audio.local ? loc.audio : null), lyrics: typeof r.lyrics === 'string' ? r.lyrics : (loc && loc.lyrics) || '', folder: typeof r.folder === 'string' ? r.folder : (loc && loc.folder) || '', part: typeof r.part === 'string' ? r.part : (loc && loc.part) || '', updated: ru, synced: true };
         if (loc) Object.assign(loc, meta); else S.songs.push(meta);
         await DB.put('songs', loc || meta);
       } else if (!loc.synced || loc.srv == null) { loc.synced = true; loc.srv = ru; await DB.put('songs', loc); }
@@ -2967,7 +3072,8 @@ Sync.hooks.onNav = async p => {
   if (Sync.state.role !== 'follow' || !p.songId) return;
   if (!songById(p.songId)) await pullLibrary(true);
   const hasMark = () => p.mark && marksOf(V.song).some(m => m.id === p.mark);
-  if (V.open && V.song && V.song.id === p.songId) return hasMark() ? jumpToMark(p.mark, true) : goPage(p.page);
+  const mine = myPartOf(p.songId);
+  if (V.open && V.song && V.song.id === mine) return hasMark() ? jumpToMark(p.mark, true) : goPage(p.page);
   await openSong(p.songId, { page: p.page, set: p.setId ? setById(p.setId) || null : null, idx: p.idx || 0, remote: true });
   if (V.song && V.song.id === p.songId && hasMark()) jumpToMark(p.mark, true);
 };

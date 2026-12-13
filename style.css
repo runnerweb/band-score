@@ -831,3 +831,22 @@ body.selecting main{padding-bottom:calc(130px + var(--tabbar))}
 
 /* 확대 상태에서 보이는 부분의 필기를 선명하게 덧그린 캔버스 (아래 흐린 필기는 숨김, 터치는 아래 캔버스가 받음) */
 .pg canvas.inkhi{inset:auto;pointer-events:none}
+
+/* 곡 폴더(파트 묶음) */
+.row.folder .mono.fold{position:relative;background:linear-gradient(145deg,#2c2e34,#1b1c20)}
+.row.folder .mono.fold::before{content:"";position:absolute;inset:-1px;border-radius:12px;border:1px solid #ffffff1c;transform:translate(3px,-3px);z-index:-1;background:#24262b}
+.row.folder .fcount{position:absolute;right:-7px;bottom:-7px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--red,#e5383b);color:#fff;font-size:11.5px;font-weight:800;display:grid;place-items:center;line-height:1;box-shadow:0 0 0 2px var(--panel)}
+.row.folder .chev{width:28px;padding:0;background:none;border:0;justify-content:center}
+.row.folder .chev::before{content:"";width:9px;height:9px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:rotate(45deg) translate(-2px,-2px);transition:transform .15s}
+.row.folder.open .chev::before{transform:rotate(-135deg) translate(-2px,-2px)}
+.row.folder.open{background:#ffffff06}
+.row.part{min-height:60px;padding-left:40px;background:#00000024}
+.row.part .open{min-height:60px;padding-top:8px;padding-bottom:8px}
+.row.part .t{font-size:15.5px}
+.row.part .mono{width:36px;height:36px;border-radius:10px;font-size:14px}
+.row.part::after{left:96px!important}
+.row.addpart{min-height:52px;padding-left:40px;background:#00000024}
+.row.addpart .open{min-height:52px;padding-left:52px}
+.row.addpart .t{font-size:14px;font-weight:700;color:var(--red,#e5383b)}
+@media (max-width:700px){.row.part,.row.addpart{padding-left:28px}}
+#vPart{max-width:42vw;height:32px;margin-left:8px;padding:0 26px 0 10px;border-radius:9px;border:1px solid #ffffff22;background:#1d1f24;color:var(--ink,#f3f1ec);font:inherit;font-size:14px;font-weight:700}

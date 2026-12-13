@@ -17,11 +17,18 @@
 /* 오류 표시줄: 앱이 멈추면 원인을 화면 위에 보여준다 (구형 브라우저에서도 동작하도록 옛 문법으로 작성) */
 (function () {
   var shown = {};
+  // 아래쪽 탭(곡·셋리스트·일정·밴드 연결)이 화면 아래에 붙어 있으면 그 위에 띄워 탭을 가리지 않는다
+  function place(b) {
+    var t = document.querySelector('.tabs'), r = t && t.getBoundingClientRect();
+    var onBottom = r && r.height && r.bottom >= window.innerHeight - 2 && r.top > window.innerHeight / 2;
+    b.style.bottom = onBottom ? (window.innerHeight - r.top) + 'px' : '0';
+    b.style.paddingBottom = onBottom ? '10px' : 'calc(10px + env(safe-area-inset-bottom,0px))';
+  }
   function show(msg) {
     if (shown[msg]) return; shown[msg] = 1;
     var add = function () {
       var b = document.getElementById('errBar');
-      if (!b) { b = document.createElement('div'); b.id = 'errBar'; b.setAttribute('role', 'alert'); b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;max-height:40vh;overflow:auto;background:#e0313f;color:#fff;font:14px/1.45 sans-serif;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));white-space:pre-wrap;word-break:break-all;cursor:pointer'; b.onclick = function () { b.parentNode.removeChild(b); }; document.body.appendChild(b); }
+      if (!b) { b = document.createElement('div'); b.id = 'errBar'; b.setAttribute('role', 'alert'); b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99;max-height:40vh;overflow:auto;background:#e0313f;color:#fff;font:14px/1.45 sans-serif;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));white-space:pre-wrap;word-break:break-all;cursor:pointer;box-shadow:0 -6px 20px #0007'; b.onclick = function () { b.parentNode.removeChild(b); }; document.body.appendChild(b); place(b); window.addEventListener('resize', function () { place(b); }); }
       b.textContent = (b.textContent ? b.textContent + '\n' : '⚠ 앱 오류 (이 화면을 캡처해서 보내주세요 · 탭하면 닫힘)\n') + msg;
     };
     if (document.body) add(); else document.addEventListener('DOMContentLoaded', add);
@@ -101,6 +108,7 @@
       <h2>곡<span id="songCount" class="count" hidden></span></h2>
       <button class="btn selbtn" data-sel="songs">선택</button>
       <label class="btn primary file">PDF 추가<input id="fileIn" type="file" accept="application/pdf,.pdf" multiple></label>
+      <input id="partIn" type="file" accept="application/pdf,.pdf" multiple hidden>
     </div>
     <div class="search"><input id="q" type="search" placeholder="곡 제목, 아티스트 검색" aria-label="곡 검색"></div>
     <ul id="songList" class="list"></ul>
@@ -198,6 +206,7 @@
     <div class="vrow">
       <button id="vBack" class="vbtn" aria-label="닫기">←</button>
       <div class="vtitle"><b id="vTitle"></b><span id="vSub"></span></div>
+      <select id="vPart" aria-label="파트 바꾸기" title="같은 곡의 다른 파트 악보로 바꾸기" hidden></select>
       <span id="vLeader" class="vlead"></span>
       <span id="vPage" class="vpage"></span>
     </div>
@@ -317,6 +326,7 @@
 <div id="selBar" class="selbar" hidden role="toolbar" aria-label="선택한 항목">
   <span id="selCount" aria-live="polite"></span>
   <button id="selAll" class="btn">전체 선택</button>
+  <button id="selGroup" class="btn">폴더로 묶기</button>
   <button id="selToSet" class="btn">셋리스트에 추가</button>
   <button id="selDel" class="btn danger">삭제</button>
   <button id="selDone" class="btn primary">완료</button>
@@ -348,6 +358,10 @@
     <label>제목<input name="title" required></label>
     <label>아티스트<input name="artist"></label>
     <div class="two">
+      <label>곡(폴더)<input name="folder" list="folderList" placeholder="파트가 여러 개면 같은 이름"></label>
+      <label>파트<input name="part" list="partList" placeholder="예: 기타, 보컬"></label>
+    </div>
+    <div class="two">
       <label>키<input name="key" list="keys" placeholder="예: E, F#m"></label>
       <label>BPM<input name="bpm" type="number" min="20" max="320" inputmode="numeric"></label>
     </div>
@@ -359,6 +373,17 @@
       <button type="button" class="btn" value="cancel" id="songCancel">취소</button>
       <button type="submit" class="btn primary">저장</button>
     </div>
+  </form>
+</dialog>
+<datalist id="folderList"></datalist>
+<datalist id="partList"><option>보컬</option><option>코러스</option><option>기타</option><option>리드 기타</option><option>리듬 기타</option><option>어쿠스틱 기타</option><option>베이스</option><option>키보드</option><option>피아노</option><option>신스</option><option>드럼</option><option>퍼커션</option><option>브라스</option><option>총보</option><option>전체</option></datalist>
+<dialog id="grpDlg">
+  <form method="dialog">
+    <h2>한 곡(폴더)으로 묶기</h2>
+    <label>곡(폴더) 이름<input id="grpName" list="grpList" required></label>
+    <datalist id="grpList"></datalist>
+    <p id="grpNote" class="mute"></p>
+    <div class="row-btns"><span class="grow"></span><button class="btn" value="cancel" formnovalidate>취소</button><button class="btn primary" value="ok">묶기</button></div>
   </form>
 </dialog>
 <datalist id="keys"><option>C</option><option>C#</option><option>D</option><option>Eb</option><option>E</option><option>F</option><option>F#</option><option>G</option><option>Ab</option><option>A</option><option>Bb</option><option>B</option><option>Am</option><option>Bm</option><option>C#m</option><option>Dm</option><option>Em</option><option>F#m</option><option>Gm</option></datalist>
