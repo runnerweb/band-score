@@ -890,3 +890,7 @@ body.dragging-list{user-select:none;-webkit-user-select:none;cursor:grabbing}
 #fdMsg{white-space:pre-line;line-height:1.6}
 .fd-btns{flex-wrap:wrap;gap:8px}
 #frDlg .row-btns .btn.danger{margin-right:auto}
+
+.picklist .pfi{margin-right:4px}
+.picklist .pin{font-size:12px;color:var(--mute,#8a8f98);border:1px solid currentColor;border-radius:6px;padding:0 5px;margin-left:4px}
+.row.addpart.toset .t{color:var(--accent,#e5383b);opacity:.85}
