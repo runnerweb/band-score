@@ -884,3 +884,5 @@ body.dragging-list{user-select:none;-webkit-user-select:none;cursor:grabbing}
 @media (max-width:480px){#setIndex .head{flex-wrap:wrap;row-gap:10px}#setIndex .head h2{flex-basis:100%}#setIndex .head .selbtn{margin-left:auto}}
 
 .row.addpart.delfolder .t{color:var(--mute);font-weight:600}
+#frName.bad{border-color:var(--red);box-shadow:0 0 0 3px var(--red-glow)}
+.row.folder > .icon[data-act=frename]{margin-left:-4px}

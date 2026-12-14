@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v76'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v77'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -148,6 +148,7 @@ function renderSongs() {
       <button class="mono fold${anyAudio ? ' has-audio' : ''}" data-act="fold" tabindex="-1" aria-hidden="true">${esc(initial(it.f))}${it.parts.length ? `<b class="fcount">${it.parts.length}</b>` : ''}</button>
       <button class="open" data-act="fold" aria-expanded="${open ? 'true' : 'false'}"><span class="t">${esc(it.f)}</span><span class="sub">${it.parts.length ? `파트 ${it.parts.length}개 · ${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ' …' : ''}` : '빈 폴더 · 눌러서 파트 악보를 넣으세요'}</span></button>
       <span class="meta">${shared ? '<span class="cloud">공유</span>' : ''}<span class="chev" aria-hidden="true"></span></span>
+      <button class="icon" data-act="frename" aria-label="${esc(it.f)} 폴더 이름 바꾸기">⋯</button>
     </li>` + (open ? (q ? it.shown : it.parts).map(s => songRow(s, true)).join('') + `
     <li class="row addpart" data-folder="${esc(it.f)}"><button class="open" data-act="addpart"><span class="t">＋ 이 곡에 파트 악보 추가</span></button></li>` + (it.parts.length ? '' : `
     <li class="row addpart delfolder" data-folder="${esc(it.f)}"><button class="open" data-act="delfolder"><span class="t">빈 폴더 삭제</span></button></li>`) : '');
@@ -166,6 +167,7 @@ $('#songList').addEventListener('click', e => {
   if (b.dataset.act === 'fold') { const f = row.dataset.folder; if (openFolders.has(f)) openFolders.delete(f); else openFolders.add(f); renderSongs(); }
   else if (b.dataset.act === 'addpart') { $('#partIn').dataset.folder = row.dataset.folder; $('#partIn').click(); }
   else if (b.dataset.act === 'delfolder') delFolder(row.dataset.folder);
+  else if (b.dataset.act === 'frename') openRename('songs', row.dataset.folder);
   else if (b.dataset.act === 'open') openSong(id);
   else editSong(id);
 });
@@ -247,6 +249,53 @@ function showFolderRow(name) {
   const r = $$('#songList .row.folder').find(x => x.dataset.folder === name);
   if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
+/* 폴더 이름 바꾸기: 안에 든 악보(셋리스트)의 폴더 이름을 모두 바꾼다. 이미 있는 이름이면 두 폴더를 합친다 */
+function openRename(kind, name) {
+  const fr = $('#frDlg');
+  fr.dataset.kind = kind; fr.dataset.old = name;
+  $('#frName').value = name; $('#frName').classList.remove('bad');
+  $('#frMsg').textContent = kind === 'sets' ? '바꾼 이름은 밴드 멤버 모두에게 보입니다.' : '바꾼 이름은 밴드 멤버 모두에게 보입니다. 셋리스트에도 새 이름으로 나옵니다.';
+  fr.showModal();
+  setTimeout(() => { $('#frName').focus(); $('#frName').select(); }, 50);
+}
+async function frGo() {
+  const fr = $('#frDlg'), sets = fr.dataset.kind === 'sets', old = fr.dataset.old, name = $('#frName').value.trim();
+  if (!name) { $('#frName').classList.add('bad'); return toast('폴더 이름을 입력하세요'); }
+  if (name === old) return fr.close();
+  const names = sets ? allSetFolderNames() : allFolderNames();
+  if (names.includes(name) && !(await ask(`'${name}' 폴더가 이미 있습니다. 두 폴더를 하나로 합칠까요?`, '합치기'))) return;
+  fr.close('ok');
+  await renameFolder(sets, old, name);
+}
+async function renameFolder(sets, old, name) {
+  const exists = (sets ? allSetFolderNames() : allFolderNames()).includes(name);
+  const recs = sets ? S.setFolders : S.folders, table = sets ? 'set_folders' : 'folders';
+  const opened = sets ? openSetFolders : openFolders;
+  if (opened.has(old)) { opened.delete(old); opened.add(name); }
+  // 빈 폴더 기록: 합치면 예전 것은 지우고, 아니면 이름만 바꾼다
+  const mine = recs.filter(f => f.name === old);
+  if (exists) {
+    if (sets) S.setFolders = recs.filter(f => f.name !== old); else S.folders = recs.filter(f => f.name !== old);
+    if (Sync.isOn()) for (const f of mine.filter(f => f.synced)) { try { await Sync.deleteFolder(f.id, table); } catch (_) {} }
+    await (sets ? saveSetFolders() : saveFolders());
+  } else for (const f of mine) { f.name = name; f.updated = Date.now(); await folderUp(f, sets); }
+  let n = 0;
+  if (sets) {
+    for (const x of S.sets.filter(x => setFolderOf(x) === old)) { x.folder = name; await saveSet(x); n++; }
+    renderSets();
+  } else {
+    // 내 파트 기억도 새 이름으로 옮긴다
+    const pp = partPref(); if (pp[old] && !pp[name]) { pp[name] = pp[old]; delete pp[old]; try { localStorage.setItem(PARTK, JSON.stringify(pp)); } catch (_) {} }
+    const moving = S.songs.filter(x => folderOf(x) === old);
+    for (const x of moving) { x.folder = name; if (exists) delete x.ord; await saveSong(x); n++; }
+    renderSongs(); renderSets();
+    if (V.open) updateChrome();
+  }
+  toast(exists ? `'${old}' 폴더를 '${name}' 폴더에 합쳤습니다` : `폴더 이름을 '${name}'(으)로 바꿨습니다`);
+}
+$('#frOk').addEventListener('click', frGo);
+$('#frName').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); frGo(); } });
+$('#frName').addEventListener('input', () => $('#frName').classList.remove('bad'));
 async function delSetFolder(name) {
   if (S.sets.some(s => setFolderOf(s) === name)) return toast('셋리스트가 들어 있는 폴더는 지울 수 없습니다. 먼저 셋리스트를 빼세요');
   const list = S.setFolders.filter(f => f.name === name);
@@ -493,6 +542,7 @@ function renderSets() {
         <button class="mono fold" data-act="sfold" tabindex="-1" aria-hidden="true">${esc(initial(it.f))}${n ? `<b class="fcount">${n}</b>` : ''}</button>
         <button class="open" data-act="sfold" aria-expanded="${open}"><span class="t">${esc(it.f)}</span><span class="sub">${n ? `셋리스트 ${n}개 · ${esc(it.list.slice(0, 3).map(x => x.name).join(', '))}${n > 3 ? ' …' : ''}` : '빈 폴더 · 셋리스트를 만들거나 끌어 넣으세요'}</span></button>
         <span class="meta"><span class="chev" aria-hidden="true"></span></span>
+        <button class="icon" data-act="frename" aria-label="${esc(it.f)} 폴더 이름 바꾸기">⋯</button>
       </li>` + (open ? it.list.map(x => setRow(x, true)).join('') + `
       <li class="row addpart" data-sfolder="${esc(it.f)}"><button class="open" data-act="snew"><span class="t">＋ 이 폴더에 새 셋리스트</span></button></li>` + (n ? '' : `
       <li class="row addpart delfolder" data-sfolder="${esc(it.f)}"><button class="open" data-act="sdel"><span class="t">빈 폴더 삭제</span></button></li>`) : '');
@@ -534,6 +584,7 @@ $('#setList').addEventListener('click', e => {
   if (b.dataset.act === 'sfold') { if (openSetFolders.has(f)) openSetFolders.delete(f); else openSetFolders.add(f); return renderSets(); }
   if (b.dataset.act === 'snew') return newSet(f);
   if (b.dataset.act === 'sdel') return delSetFolder(f);
+  if (b.dataset.act === 'frename') return openRename('sets', f);
   const id = row.dataset.id;
   if (b.dataset.act === 'play') playSet(id, 0);
   else { S.openSetId = id; renderSets(); }
