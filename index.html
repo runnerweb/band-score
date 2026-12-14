@@ -393,10 +393,17 @@
 </dialog>
 <dialog id="frDlg">
   <form method="dialog">
-    <h2>폴더 이름 바꾸기</h2>
+    <h2>폴더 이름 바꾸기 · 삭제</h2>
     <label>새 이름<input id="frName" autocomplete="off" enterkeyhint="done"></label>
     <p id="frMsg" class="mute"></p>
-    <div class="row-btns"><span class="grow"></span><button class="btn" value="cancel" formnovalidate>취소</button><button class="btn primary" type="button" id="frOk">바꾸기</button></div>
+    <div class="row-btns"><button class="btn danger" type="button" id="frDel">폴더 삭제</button><span class="grow"></span><button class="btn" value="cancel" formnovalidate>취소</button><button class="btn primary" type="button" id="frOk">바꾸기</button></div>
+  </form>
+</dialog>
+<dialog id="fdDlg">
+  <form method="dialog">
+    <h2 id="fdTitle">폴더 삭제</h2>
+    <p id="fdMsg"></p>
+    <div class="row-btns fd-btns"><button class="btn" value="cancel">취소</button><span class="grow"></span><button class="btn" value="keep" id="fdKeep">폴더만 삭제</button><button class="btn danger" value="all" id="fdAll">악보까지 삭제</button></div>
   </form>
 </dialog>
 <dialog id="nfDlg">

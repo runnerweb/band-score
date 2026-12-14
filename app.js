@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v77'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v78'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -148,7 +148,7 @@ function renderSongs() {
       <button class="mono fold${anyAudio ? ' has-audio' : ''}" data-act="fold" tabindex="-1" aria-hidden="true">${esc(initial(it.f))}${it.parts.length ? `<b class="fcount">${it.parts.length}</b>` : ''}</button>
       <button class="open" data-act="fold" aria-expanded="${open ? 'true' : 'false'}"><span class="t">${esc(it.f)}</span><span class="sub">${it.parts.length ? `파트 ${it.parts.length}개 · ${esc(names.slice(0, 4).join(', '))}${names.length > 4 ? ' …' : ''}` : '빈 폴더 · 눌러서 파트 악보를 넣으세요'}</span></button>
       <span class="meta">${shared ? '<span class="cloud">공유</span>' : ''}<span class="chev" aria-hidden="true"></span></span>
-      <button class="icon" data-act="frename" aria-label="${esc(it.f)} 폴더 이름 바꾸기">⋯</button>
+      <button class="icon" data-act="frename" aria-label="${esc(it.f)} 폴더 이름 바꾸기·삭제">⋯</button>
     </li>` + (open ? (q ? it.shown : it.parts).map(s => songRow(s, true)).join('') + `
     <li class="row addpart" data-folder="${esc(it.f)}"><button class="open" data-act="addpart"><span class="t">＋ 이 곡에 파트 악보 추가</span></button></li>` + (it.parts.length ? '' : `
     <li class="row addpart delfolder" data-folder="${esc(it.f)}"><button class="open" data-act="delfolder"><span class="t">빈 폴더 삭제</span></button></li>`) : '');
@@ -294,24 +294,75 @@ async function renameFolder(sets, old, name) {
   toast(exists ? `'${old}' 폴더를 '${name}' 폴더에 합쳤습니다` : `폴더 이름을 '${name}'(으)로 바꿨습니다`);
 }
 $('#frOk').addEventListener('click', frGo);
+$('#frDel').addEventListener('click', () => { const fr = $('#frDlg'); fr.close(); askDelFolder(fr.dataset.kind === 'sets', fr.dataset.old); });
+/* 폴더 삭제: 비어 있으면 그냥 지우고, 안에 든 게 있으면 '폴더만 삭제'(내용은 목록으로 꺼냄) / '내용까지 삭제'를 고른다 */
+function askFolderChoice(msg, allLabel) {
+  const d = $('#fdDlg');
+  $('#fdMsg').textContent = msg; $('#fdAll').textContent = allLabel;
+  d.returnValue = ''; d.showModal();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue), { once: true }));
+}
+async function askDelFolder(sets, name) {
+  const inside = sets ? S.sets.filter(x => setFolderOf(x) === name) : folderParts(name);
+  if (!inside.length) {
+    if (!(await ask(`'${name}' 폴더를 삭제할까요?`, '삭제'))) return;
+    return sets ? delSetFolder(name) : delFolder(name);
+  }
+  const n = inside.length, shared = Sync.isOn() && inside.some(x => x.synced);
+  const msg = sets
+    ? `'${name}' 폴더에 셋리스트 ${n}개가 있습니다.\n· 폴더만 삭제: 셋리스트는 목록에 그대로 남습니다.\n· 셋리스트까지 삭제: 셋리스트 ${n}개도 지웁니다(곡 파일은 남습니다).`
+    : `'${name}' 폴더에 악보 ${n}개가 있습니다.\n· 폴더만 삭제: 악보는 곡 목록에 그대로 남습니다.\n· 악보까지 삭제: 악보 ${n}개도 지웁니다${shared ? '(밴드 멤버 모두에게서 지워집니다)' : ''}.`;
+  const how = await askFolderChoice(msg, sets ? '셋리스트까지 삭제' : '악보까지 삭제');
+  if (how === 'keep') return unfolderAll(sets, name);
+  if (how !== 'all') return;
+  if (!(await ask(sets ? `셋리스트 ${n}개를 정말 삭제할까요?` : `악보 ${n}개를 정말 삭제할까요? 되돌릴 수 없습니다.`, `${n}개 삭제`))) return;
+  if (sets) {
+    for (const s of inside) {
+      if (s.synced && Sync.isOn()) { try { await Sync.deleteSet(s.id); } catch (e) { toast(e.message); } }
+      S.sets = S.sets.filter(x => x.id !== s.id);
+      await DB.del('sets', s.id);
+      for (const e of S.events.filter(e => e.setId === s.id)) { e.setId = ''; await saveEvent(e); }
+      if (S.openSetId === s.id) S.openSetId = null;
+    }
+  } else {
+    for (const s of inside) {
+      if (V.open && V.song && V.song.id === s.id) { if (location.hash === '#play') history.back(); closeViewer(); }
+      if (s.synced && Sync.isOn()) { try { await Sync.deleteSong(s.id); } catch (e) { toast(`'${s.title}' 밴드에서 지우지 못했습니다: ${e.message}`); } }
+      await removeLocalSong(s.id);
+    }
+    const gone = new Set(inside.map(s => s.id));
+    for (const set of S.sets) if (set.songIds.some(id => gone.has(id))) { set.songIds = set.songIds.filter(id => !gone.has(id)); await saveSet(set); }
+  }
+  await (sets ? delSetFolder(name, true) : delFolder(name, true));
+  renderSongs(); renderSets();
+  toast(`'${name}' 폴더와 ${sets ? '셋리스트' : '악보'} ${n}개를 삭제했습니다`);
+}
+async function unfolderAll(sets, name) {
+  if (sets) { for (const x of S.sets.filter(x => setFolderOf(x) === name)) { x.folder = ''; await saveSet(x); } }
+  else { for (const x of folderParts(name)) { x.folder = ''; delete x.ord; await saveSong(x); } }
+  await (sets ? delSetFolder(name, true) : delFolder(name, true));
+  renderSongs(); renderSets();
+  if (!sets && V.open) updateChrome();
+  toast(`'${name}' 폴더를 삭제했습니다. 안에 있던 ${sets ? '셋리스트' : '악보'}는 목록에 남았습니다`);
+}
 $('#frName').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); frGo(); } });
 $('#frName').addEventListener('input', () => $('#frName').classList.remove('bad'));
-async function delSetFolder(name) {
+async function delSetFolder(name, quiet) {
   if (S.sets.some(s => setFolderOf(s) === name)) return toast('셋리스트가 들어 있는 폴더는 지울 수 없습니다. 먼저 셋리스트를 빼세요');
   const list = S.setFolders.filter(f => f.name === name);
   S.setFolders = S.setFolders.filter(f => f.name !== name);
   openSetFolders.delete(name);
   await saveSetFolders(); renderSets();
-  toast(`'${name}' 폴더를 지웠습니다`);
+  if (!quiet) toast(`'${name}' 폴더를 지웠습니다`);
   if (Sync.isOn()) for (const f of list.filter(f => f.synced)) { try { await Sync.deleteFolder(f.id, 'set_folders'); } catch (_) {} }
 }
-async function delFolder(name) {
+async function delFolder(name, quiet) {
   if (folderParts(name).length) return toast('악보가 들어 있는 폴더는 지울 수 없습니다. 먼저 악보를 빼거나 지우세요');
   const list = S.folders.filter(f => f.name === name);
   S.folders = S.folders.filter(f => f.name !== name);
   openFolders.delete(name);
   await saveFolders(); renderSongs();
-  toast(`'${name}' 폴더를 지웠습니다`);
+  if (!quiet) toast(`'${name}' 폴더를 지웠습니다`);
   if (Sync.isOn()) for (const f of list.filter(f => f.synced)) { try { await Sync.deleteFolder(f.id); } catch (_) {} }
 }
 $('#nfOk').addEventListener('click', nfGo);
@@ -542,7 +593,7 @@ function renderSets() {
         <button class="mono fold" data-act="sfold" tabindex="-1" aria-hidden="true">${esc(initial(it.f))}${n ? `<b class="fcount">${n}</b>` : ''}</button>
         <button class="open" data-act="sfold" aria-expanded="${open}"><span class="t">${esc(it.f)}</span><span class="sub">${n ? `셋리스트 ${n}개 · ${esc(it.list.slice(0, 3).map(x => x.name).join(', '))}${n > 3 ? ' …' : ''}` : '빈 폴더 · 셋리스트를 만들거나 끌어 넣으세요'}</span></button>
         <span class="meta"><span class="chev" aria-hidden="true"></span></span>
-        <button class="icon" data-act="frename" aria-label="${esc(it.f)} 폴더 이름 바꾸기">⋯</button>
+        <button class="icon" data-act="frename" aria-label="${esc(it.f)} 폴더 이름 바꾸기·삭제">⋯</button>
       </li>` + (open ? it.list.map(x => setRow(x, true)).join('') + `
       <li class="row addpart" data-sfolder="${esc(it.f)}"><button class="open" data-act="snew"><span class="t">＋ 이 폴더에 새 셋리스트</span></button></li>` + (n ? '' : `
       <li class="row addpart delfolder" data-sfolder="${esc(it.f)}"><button class="open" data-act="sdel"><span class="t">빈 폴더 삭제</span></button></li>`) : '');
