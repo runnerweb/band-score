@@ -894,3 +894,6 @@ body.dragging-list{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .picklist .pfi{margin-right:4px}
 .picklist .pin{font-size:12px;color:var(--mute,#8a8f98);border:1px solid currentColor;border-radius:6px;padding:0 5px;margin-left:4px}
 .row.addpart.toset .t{color:var(--accent,#e5383b);opacity:.85}
+
+#setSongs .row.efold .t{opacity:.85}
+#setSongs .row.efold .sub{color:var(--mute,#8a8f98)}
