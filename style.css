@@ -1,9 +1,10 @@
 /*
-VOICE: 합주실 장비처럼 단단하고 조용한 도구. 주인공은 악보다.
-IDEA: 어두운 무대, 그 위의 흰 종이, 그리고 탈리 램프 하나. 공연장 백스테이지의 큐 시트처럼 정돈된 화면.
-COLOUR: 무대 먹색 바탕(#0c0d0f)에 한 단계씩 밝아지는 면, 따뜻한 미색 글자(#f3f1ec), 강조는 탈리 레드(#e5383b) 하나.
+VOICE: 합주실 친구 같은 도구. 말랑하고 밝지만, 주인공은 여전히 악보다.
+IDEA: 살구빛 연습실 벽, 사탕색 이름표, 누르면 쏙 들어가는 말랑한 버튼(클레이). 재미 효과는 악보를 고르고 정리할 때만, 연주 중에는 조용히.
+COLOUR: 살구 크림 바탕(#fff6ec), 흰 카드, 초콜릿 글자(#3b2416), 강조는 코랄 오렌지(#ff6b3d). 곡 배지는 줄마다 파스텔 다섯 색.
 TYPE: 시스템 한글 고딕(오프라인에서도 같은 모양). 제목은 굵고 촘촘하게, 숫자는 고정폭 숫자.
 LAYOUT: 8px 격자. 태블릿은 위쪽 가운데 탭, 폰은 아래 탭 막대. 목록은 둥근 묶음 카드 안에 같은 열로 정렬한다.
+아래 앞부분은 처음 만든 어두운 무대 테마이고, 맨 끝의 '말랑 팝' 부분이 그 위에 밝은 색과 모양을 덮어쓴다.
 */
 :root{
   --i-songs:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Cpath fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.8%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 d=%22M9 18V5l11-2v13%22/%3E%3Ccircle fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.8%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 cx=%226%22 cy=%2218%22 r=%223%22/%3E%3Ccircle fill=%22none%22 stroke=%22%23000%22 stroke-width=%221.8%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 cx=%2217%22 cy=%2216%22 r=%223%22/%3E%3C/svg%3E");
@@ -897,3 +898,230 @@ body.dragging-list{user-select:none;-webkit-user-select:none;cursor:grabbing}
 
 #setSongs .row.efold .t{opacity:.85}
 #setSongs .row.efold .sub{color:var(--mute,#8a8f98)}
+
+
+/* ==================== 말랑 팝 (v81): 밝은 테마 ==================== */
+/* 공통: 어두운 화면을 밝은 화면으로 뒤집는 기본 덮어쓰기. 시안마다 변수와 개성만 바꾼다 */
+:root{color-scheme:light;
+  --tint:#1b1b2a; /* 반투명 면에 쓰는 바탕색(밝은 화면에서는 어두운 색을 아주 옅게) */
+}
+body{background:var(--bg);color:var(--ink)}
+.top{background:color-mix(in srgb,var(--bg) 85%,transparent);border-bottom:1px solid var(--line)}
+@media (max-width:700px){.top{background:var(--bg)}
+  .tabs{background:color-mix(in srgb,var(--panel) 92%,transparent);border-top:1px solid var(--line)}}
+.tabs{background:color-mix(in srgb,var(--tint) 5%,transparent);border-color:var(--line)}
+.pill{background:var(--panel);border-color:var(--line-2);color:var(--ink-2)}
+.pill:hover{background:var(--panel-2)}
+.head h2 .count{background:var(--panel);border-color:var(--line-2);color:var(--ink)}
+.row:hover{background:color-mix(in srgb,var(--tint) 3%,transparent)}
+.icon:hover{background:color-mix(in srgb,var(--tint) 6%,transparent)}
+.meta>*{background:color-mix(in srgb,var(--tint) 5%,transparent);border-color:var(--line)}
+.meta .cloud{color:#13804a;background:#2fbf711f;border-color:#2fbf7140}
+.meta .aud{color:#c2272b;background:#e5383b14;border-color:#e5383b33}
+.mono{color:var(--ink);box-shadow:none}
+.row.folder.open{background:color-mix(in srgb,var(--tint) 3%,transparent)}
+.row.part,.row.addpart{background:color-mix(in srgb,var(--tint) 3.5%,transparent)}
+.btn.ghost:hover{background:color-mix(in srgb,var(--tint) 6%,transparent)}
+.btn.danger{color:#d62828}
+.btn.danger:not(:disabled){background:#e5383b14}
+input[type=search],input:not([type]),input[type=number],input[type=url],input[type=date],input[type=time],select,textarea{background-color:var(--panel);border-color:var(--line-2);color:var(--ink)}
+input::placeholder,textarea::placeholder{color:var(--dim)}
+.title-in{background-color:var(--panel)!important}
+dialog{background:var(--panel);box-shadow:0 30px 80px -20px #1b1b2a55}
+dialog::backdrop{background:#1b1b2a55}
+.picklist{background:var(--panel)}
+#toast{background:var(--ink);color:var(--bg);border-color:transparent;box-shadow:0 12px 30px -10px #1b1b2a88}
+.selbar{background:color-mix(in srgb,var(--panel) 94%,transparent)!important;box-shadow:0 14px 40px -12px #1b1b2a55!important}
+.selbox{background:var(--panel)}
+.row.picked{background:color-mix(in srgb,var(--red) 10%,transparent)}
+.dragout{background:var(--panel-2)}
+.nextev{background:linear-gradient(110deg,color-mix(in srgb,var(--red) 14%,var(--panel)) 0%,var(--panel) 100%)}
+.ev,.card,.calcell{background:var(--panel)}
+.evmemo,.rsvp,.evdate{background:var(--bg-2)}
+/* 뷰어: 밝은 회색 무대 위 흰 종이 */
+#viewer{background:var(--stage);color:var(--ink)}
+.vtop,.vbottom{background:color-mix(in srgb,var(--panel) 92%,transparent);border-color:var(--line)}
+.vtitle span,.vbottom span,.vlead{color:var(--mute)}
+.vbtn,.seg,.chip{background:color-mix(in srgb,var(--tint) 5%,transparent);border-color:var(--line-2);color:var(--ink)}
+.vbtn:hover{background:color-mix(in srgb,var(--tint) 9%,transparent)}
+.vbtn.on,.seg button.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.seg button{color:var(--ink-2)}
+.vpage{background:color-mix(in srgb,var(--tint) 6%,transparent);border-color:var(--line-2)}
+#vPart{background:var(--panel);color:var(--ink);border-color:var(--line-2)}
+.pg{box-shadow:0 0 0 1px #1b1b2a14,0 18px 40px -14px #1b1b2a55}
+.inkbar,.metro,.mpanel,.apanel{background:color-mix(in srgb,var(--panel) 96%,transparent)!important;border-color:var(--line-2)!important;color:var(--ink);box-shadow:0 20px 50px -14px #1b1b2a66!important}
+.chip i{background:color-mix(in srgb,var(--tint) 8%,transparent);color:var(--mute)}
+#intro{background:var(--bg)!important}
+
+/* 시안 A · 말랑 팝(클레이): 살구빛 바탕, 말랑한 3D 버튼, 곡마다 다른 파스텔 배지, 통통한 채움 아이콘 */
+:root{
+  --bg:#fff6ec;--bg-2:#fffaf4;--panel:#ffffff;--panel-2:#fff3e6;--panel-3:#ffe9d4;
+  --line:#f6e2cc;--line-2:#efcfae;--ink:#3b2416;--ink-2:#6b4a35;--mute:#9a7a63;--dim:#c4a991;
+  --red:#ff6b3d;--red-hi:#ff8a5c;--red-glow:#ff6b3d40;--green:#22b573;--stage:#f3e9de;
+  --tint:#7a3d12;
+  --r-sm:16px;--r:20px;--r-lg:26px;
+  --shadow:0 2px 0 #f2d9bf,0 14px 30px -16px #c2733a55;
+  --clay:inset 0 -4px 0 #00000014,inset 0 2px 0 #ffffffaa;
+  /* 통통한 채움 아이콘 */
+  --i-songs:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 4.6c0-.9.6-1.6 1.5-1.8l9-1.9c1.2-.3 2.4.7 2.4 1.9V16a3.6 3.6 0 1 1-2.6-3.5V6.4L10.6 8v10.2A3.6 3.6 0 1 1 8 14.7z'/%3E%3C/svg%3E");
+  --i-sets:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 2.5c4.6 0 8.5 1.6 8.5 5.6 0 5.2-5.6 11.6-7.4 13.1a1.7 1.7 0 0 1-2.2 0C9.1 19.7 3.5 13.3 3.5 8.1c0-4 3.9-5.6 8.5-5.6zM8.5 7.2a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2zm1.2 3.6a1 1 0 0 0 0 2h4.6a1 1 0 0 0 0-2z'/%3E%3C/svg%3E");
+  --i-events:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M7 2.5a1.2 1.2 0 0 1 1.2 1.2V4.5h7.6v-.8a1.2 1.2 0 0 1 2.4 0v.8h.8A3 3 0 0 1 22 7.5v11a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3h.8v-.8A1.2 1.2 0 0 1 7 2.5zM12 10.2l1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.2-2.4 1.2.5-2.6-1.9-1.8 2.6-.4z'/%3E%3C/svg%3E");
+  --i-settings:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='8' y='1.8' width='8' height='12.5' rx='4'/%3E%3Cpath d='M5 11a1.1 1.1 0 0 1 2.2 0 4.8 4.8 0 0 0 9.6 0 1.1 1.1 0 0 1 2.2 0 7 7 0 0 1-5.9 6.9v2.3h2.6a1.1 1.1 0 0 1 0 2.2H8.3a1.1 1.1 0 0 1 0-2.2h2.6v-2.3A7 7 0 0 1 5 11z'/%3E%3C/svg%3E");
+  --i-play:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 5.2c0-1.4 1.5-2.2 2.7-1.5l10 6.3a1.8 1.8 0 0 1 0 3L9.7 19.3c-1.2.7-2.7-.1-2.7-1.5z'/%3E%3C/svg%3E");
+}
+body{background:radial-gradient(900px 500px at 90% -120px,#ffd9c2 0%,transparent 60%),radial-gradient(700px 500px at -10% 30%,#ffeec2 0%,transparent 60%),var(--bg) fixed}
+h2,.row .t,.btn,.tabs button{letter-spacing:-.01em}
+.head h2{font-weight:900}
+/* 말랑한 버튼: 눌리면 쏙 들어간다 */
+.btn{border:0;background:var(--panel);box-shadow:var(--clay),0 4px 0 #efcfae,0 10px 18px -10px #c2733a66;border-radius:999px;transition:transform .12s cubic-bezier(.3,1.6,.5,1),box-shadow .12s}
+.btn:hover{background:#fffaf4}
+.btn:active{transform:translateY(3px);box-shadow:var(--clay),0 1px 0 #efcfae}
+.btn.primary{background:linear-gradient(180deg,#ff8a5c,#ff6b3d);color:#fff;box-shadow:inset 0 -4px 0 #00000022,inset 0 2px 0 #ffffff66,0 4px 0 #d9531f,0 12px 22px -10px #ff6b3d}
+.btn.primary:hover{background:linear-gradient(180deg,#ff9669,#ff7347)}
+.btn.primary:active{box-shadow:inset 0 -2px 0 #00000022,0 1px 0 #d9531f}
+.selbtn.on{background:var(--ink);color:#fff;box-shadow:0 4px 0 #000}
+/* 탭: 고른 탭은 말랑한 알약 + 아이콘이 통 튄다 */
+.tabs button.on{background:var(--panel);color:var(--red);box-shadow:var(--clay),0 3px 0 #efcfae}
+@media (max-width:700px){
+  .tabs{padding-top:8px}
+  .tabs button{color:#b39580}
+  .tabs button.on{background:#fff0e4;color:var(--red);box-shadow:none;border-radius:18px}
+  .tabs button.on::before{background:var(--red);animation:boing .5s cubic-bezier(.3,1.8,.5,1)}
+}
+@keyframes boing{0%{transform:scale(.6) rotate(-12deg)}100%{transform:none}}
+.pill{box-shadow:var(--clay),0 3px 0 #efcfae;border:0}
+/* 목록 카드 */
+.list{border:0;box-shadow:var(--shadow);border-radius:var(--r-lg)}
+.row+.row::after{border-color:#f7ebde}
+/* 곡 배지: 줄마다 다른 사탕색 */
+.mono,.numbered .row::before{border:0;border-radius:16px;box-shadow:inset 0 -3px 0 #00000014,inset 0 2px 0 #ffffffb0;color:#5a2e12;background:#ffd7b8}
+.list > .row:nth-child(5n+1) > .mono{background:#ffd7b8;color:#8a3a10}
+.list > .row:nth-child(5n+2) > .mono{background:#c9f0d6;color:#1d6b42}
+.list > .row:nth-child(5n+3) > .mono{background:#d8dcff;color:#3a3f9a}
+.list > .row:nth-child(5n+4) > .mono{background:#ffe48a;color:#7a5a00}
+.list > .row:nth-child(5n+5) > .mono{background:#ffc9df;color:#9a2655}
+.numbered .row::before{background:#fff0e4;color:var(--red)}
+.mono.has-audio{background:#ff6b3d!important;color:#fff!important}
+.row.folder .mono.fold{background:#ffe48a!important;color:#7a5a00!important}
+.row.folder .mono.fold::before{background:#ffd04d;border:0;transform:translate(4px,-4px) rotate(6deg)}
+.row.folder .fcount{background:var(--red);box-shadow:0 2px 0 #d9531f}
+.row.part .mono{background:#fff;box-shadow:inset 0 0 0 2px #f6e2cc}
+.meta .cloud{border-radius:99px}
+.icon[data-act=play]{background:#fff0e4;border-radius:50%;color:var(--red)}
+.icon[data-act=play]:hover{transform:scale(1.08)}
+input[type=search],input:not([type]),select,textarea{border-radius:999px;border:2px solid var(--line)}
+textarea{border-radius:18px}
+.title-in{border-radius:18px!important;border:2px solid var(--line)!important}
+input:focus,select:focus,textarea:focus{border-color:#ff6b3d99;box-shadow:0 0 0 4px #ff6b3d22}
+dialog{border:0;border-radius:28px}
+@media (max-width:700px){dialog{border-radius:30px 30px 0 0}}
+.picklist{border-radius:20px;border:2px solid var(--line)}
+.picklist input{accent-color:var(--red)}
+.vbtn{border-radius:14px}
+.vbtn.on{background:var(--red);border-color:var(--red);color:#fff}
+@media (max-width:700px){.tabs{background:#fffdfa!important;box-shadow:0 -8px 24px -16px #c2733a66}}
+
+/* 어두운 화면용으로 색을 박아 둔 곳 고치기 */
+.lockbadge{background:color-mix(in srgb,var(--panel) 96%,transparent);color:var(--ink);box-shadow:0 14px 34px -14px #7a3d1266}
+.lockbadge small{color:var(--mute)}
+.lockzoom{background:var(--panel);border-color:var(--line-2)}
+.lockzoom button{color:var(--ink)}
+.sizes button.on,#inkBar [data-tool=hand].on,.vzoom #vzVal.on{background:var(--ink);color:var(--bg)}
+.metro select,.apanel select,.ayt input{background:var(--panel);border-color:var(--line-2);color:var(--ink)}
+.mtop span,.ahead span,.ainfo,.mkaudio span,.amark span i,.mpanel li span,.mpanel p,.mpanel .hint,.chk{color:var(--mute)}
+.lypanel{background:var(--bg)!important;color:var(--ink)}
+.lyform textarea{background:var(--panel);border-color:var(--line-2);color:var(--ink)}
+.lyview .lysec{color:#d9531f}
+.mksel-on #mkList li::before{border-color:var(--line-2);background:var(--panel)}
+.msg.err,.evholi,.evhol,.cdhol{color:#d62828}
+.cdhol{background:#e5383b14}
+#dropZone{background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--ink)}
+#vRole .fsw{background:#e8d3bf}
+.ytgrip{background:var(--panel-2)}.ytgrip i{background:var(--dim)}.ytgrip button{color:var(--mute)}
+.vtitle b{color:var(--ink)}
+.mpanel b,.ahead b{color:var(--ink)}
+.chip.cur{color:#fff}
+.mk span{color:#fff}
+.vbtn.primary{background:linear-gradient(180deg,#ff8a5c,#ff6b3d);border-color:#ff6b3d;color:#fff}
+.metro input[type=range],.chk input,.picklist input{accent-color:var(--red)}
+/* 시작 화면(로고 모션)도 밝게 */
+#intro{background:var(--bg)!important}
+.in-hk{fill:#3b2416}.in-hg{fill:#f1dcc8}
+.in-guide>*{stroke:#3b2416}
+@keyframes inInk{to{fill:#3b2416}}
+#intro.reduce .in-row path{fill:#3b2416}
+
+/* ==================== 재미 효과 (fx.js와 짝) ==================== */
+/* 재미 애니메이션 층. 악보를 보는 중(#viewer)에는 아무것도 움직이지 않는다 */
+:root{--spring:cubic-bezier(.34,1.56,.64,1);--out:cubic-bezier(.2,.9,.3,1);--t-fast:.16s;--t:.32s;--t-slow:.5s}
+
+/* 1. 탭을 바꾸면: 아이콘이 통 튀고, 화면이 살짝 떠오른다 */
+.tabs button.on::before{animation:fx-boing .55s var(--spring)}
+@keyframes fx-boing{0%{transform:scale(.5) rotate(-18deg)}60%{transform:scale(1.2) rotate(6deg)}100%{transform:none}}
+.view.fx-enter{animation:fx-rise var(--t) var(--out)}
+@keyframes fx-rise{from{opacity:0;transform:translateY(10px)}}
+
+/* 2. 목록이 차례로 들어온다(처음 한 번, 앞 8줄만) */
+.fx-stagger > .row{animation:fx-row .42s var(--out) backwards;animation-delay:calc(var(--fx-i,0) * 60ms)}
+@keyframes fx-row{from{opacity:0;transform:translateY(14px)}}
+
+/* 3. 버튼은 누르면 쏙, 놓으면 통 */
+.btn,.icon,.vbtn,.tabs button,.pill,.mono{transition:transform .22s var(--spring)}
+.btn:active,.icon:active,.pill:active,.tabs button:active{transform:scale(.92)!important}
+.mono:active{transform:scale(.85) rotate(-8deg)!important}
+
+/* 4. 새 곡이 들어오면 통 튀어나오고 반짝 */
+.row.fx-new{animation:fx-pop .6s var(--spring) backwards;animation-delay:calc(var(--fx-i,0) * 70ms)}
+.row.fx-new > .mono{animation:fx-wiggle .8s ease-in-out .3s}
+@keyframes fx-pop{0%{opacity:0;transform:scale(.8) translateY(10px)}100%{opacity:1;transform:none}}
+@keyframes fx-wiggle{0%,100%{transform:none}25%{transform:rotate(-12deg) scale(1.1)}50%{transform:rotate(10deg) scale(1.1)}75%{transform:rotate(-5deg)}}
+
+/* 5. 폴더를 열면 파트 악보가 아래로 촤르륵 */
+.row.part.fx-drop,.row.addpart.fx-drop{animation:fx-drop .36s var(--out) backwards;animation-delay:calc(var(--fx-i,0) * 50ms)}
+@keyframes fx-drop{from{opacity:0;transform:translateY(-12px)}}
+.row.folder.open .mono.fold::before{transition:transform .35s var(--spring);transform:translate(6px,-7px) rotate(12deg)!important}
+
+/* 6. 고르면 체크가 통 */
+.picked .selbox{animation:fx-check .35s var(--spring)}
+@keyframes fx-check{0%{transform:scale(.6)}100%{transform:none}}
+
+/* 7. 알림(토스트)은 아래에서 통 튀어 올라온다 */
+#toast{transition:opacity .2s,transform .45s var(--spring)!important}
+#toast:not(.on){transform:translate(-50%,24px) scale(.9)!important}
+
+/* 8. 끌어 옮기기: 집어 든 곡이 흔들, 놓을 칸은 두근 */
+.dragghost{animation:fx-lift .5s var(--spring),fx-sway 1.6s ease-in-out .5s infinite}
+@keyframes fx-lift{from{transform:scale(.8) rotate(0)}}
+@keyframes fx-sway{0%,100%{rotate:-3deg}50%{rotate:3deg}}
+.row.drop-in{animation:fx-beat .6s ease-in-out infinite}
+@keyframes fx-beat{0%,100%{scale:1}50%{scale:1.015}}
+
+/* 9. 카운트인 1·2·3·4 (셋리스트 '처음부터 시작') */
+.fx-count{position:fixed;inset:0;z-index:400;display:grid;place-items:center;cursor:pointer;touch-action:none;background:color-mix(in srgb,var(--bg,#fff) 70%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);animation:fx-fade .2s}
+.fx-count b{font-size:160px;font-weight:900;line-height:1;color:var(--red);text-shadow:0 10px 30px color-mix(in srgb,var(--red) 40%,transparent);animation:fx-hit .3s var(--spring)}
+.fx-count em{position:absolute;bottom:calc(40px + var(--safe-b));left:0;right:0;text-align:center;font-style:normal;font-size:13px;font-weight:700;color:var(--mute)}
+.fx-count small{position:absolute;top:calc(50% + 100px);left:0;right:0;text-align:center;font-size:18px;font-weight:800;color:var(--ink-2);letter-spacing:.1em}
+.fx-count .stick{position:absolute;top:calc(50% - 150px);width:12px;height:150px;border-radius:6px;background:linear-gradient(#e8c18e,#b9824a);transform-origin:50% 100%}
+.fx-count .stick.l{left:calc(50% - 90px);rotate:-28deg}.fx-count .stick.r{left:calc(50% + 78px);rotate:28deg}
+.fx-count.tick .stick.l{animation:fx-hitl .2s ease-out}.fx-count.tick .stick.r{animation:fx-hitr .2s ease-out}
+@keyframes fx-hitl{50%{rotate:-6deg}}@keyframes fx-hitr{50%{rotate:6deg}}
+@keyframes fx-hit{0%{transform:scale(1.8);opacity:0}100%{transform:none;opacity:1}}
+@keyframes fx-fade{from{opacity:0}}
+
+/* 10. 축하 꽃가루(음표) */
+.fx-burst{position:fixed;z-index:410;pointer-events:none;left:0;top:0;width:0;height:0}
+.fx-burst i{position:absolute;font-style:normal;font-weight:900;font-size:var(--s,18px);color:var(--c);left:0;top:0;
+  animation:fx-fly var(--d,900ms) cubic-bezier(.15,.7,.3,1) forwards}
+@keyframes fx-fly{0%{transform:translate(-50%,-50%) scale(.3) rotate(0);opacity:1}
+  70%{opacity:1}100%{transform:translate(calc(-50% + var(--x)),calc(-50% + var(--y))) scale(1) rotate(var(--r));opacity:0}}
+.fx-finale{position:fixed;left:50%;top:38%;z-index:405;transform:translate(-50%,-50%);pointer-events:none;text-align:center;white-space:nowrap;background:var(--panel,#fff);padding:22px 28px;border-radius:26px;box-shadow:0 20px 50px -16px #0006;animation:fx-finale 2.4s var(--out) forwards}
+.fx-finale b{display:block;font-size:34px;font-weight:900;color:var(--red);letter-spacing:-.03em}
+.fx-finale span{display:block;font-size:16px;font-weight:700;color:var(--ink-2);margin-top:4px}
+@keyframes fx-finale{0%{opacity:0;transform:translate(-50%,-40%) scale(.6)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.05)}25%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%)}}
+
+/* 11. 일정 '참석' 누르면 엄지 팝 */
+.rsvp button.on[data-st=yes]{animation:fx-check .4s var(--spring)}
+
+/* 기기의 '동작 줄이기'나 '재미 효과' 끄기: 효과 전부 멈춤 */
+.fx-off .tabs button.on::before,.fx-off .view,.fx-off .row,.fx-off .picked .selbox,.fx-off .dragghost,.fx-off .row.drop-in,.fx-off .rsvp button{animation:none!important}
+.fx-off .fx-count,.fx-off .fx-burst,.fx-off .fx-finale{display:none!important}

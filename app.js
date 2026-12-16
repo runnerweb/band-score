@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v80'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v81'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -673,7 +673,13 @@ $('#setList').addEventListener('click', e => {
 });
 $('#setBack').addEventListener('click', () => { if (SEL.kind === 'setsongs') selEnd(); S.openSetId = null; freshSet = null; renderSets(); });
 $('#setName').addEventListener('change', async e => { const s = setById(S.openSetId); if (!s) return; const v = e.target.value.trim(); if (v) { s.name = v; freshSet = null; await saveSet(s); } });
-$('#setPlay').addEventListener('click', () => playSet(S.openSetId, 0));
+// 처음부터 시작: 첫 곡 BPM에 맞춘 카운트인 1·2·3·4 뒤에 연다(재미 효과를 끄면 바로)
+$('#setPlay').addEventListener('click', () => {
+  const set = setById(S.openSetId);
+  if (!set || !set.songIds.length) return playSet(S.openSetId, 0);
+  const first = entrySong(set.songIds[0]);
+  if (window.Fx && first) Fx.countIn(first.bpm, () => playSet(set.id, 0)); else playSet(set.id, 0);
+});
 $('#setDel').addEventListener('click', async () => {
   const s = setById(S.openSetId); if (!s) return;
   if (!(await ask(`'${s.name}' 셋리스트를 삭제할까요? 곡 파일은 지워지지 않습니다.`, '삭제'))) return;
@@ -761,6 +767,7 @@ $('#pickDlg').addEventListener('close', async () => {
 function playSet(id, idx) {
   const set = setById(id);
   if (!set || !set.songIds.length) return toast('셋리스트에 곡이 없습니다');
+  V.cheered = null;
   openEntry(set, idx);
 }
 // 셋리스트 idx번째 곡 열기. 빈 폴더면 안내만 한다
@@ -1088,7 +1095,11 @@ function prev() {
 function nextSong() {
   const set = V.set;
   if (set && set.songIds[V.idx + 1]) openEntry(set, V.idx + 1);
-  else toast(set ? '셋리스트의 마지막 곡입니다' : '마지막 페이지입니다');
+  else {
+    toast(set ? '셋리스트의 마지막 곡입니다' : '마지막 페이지입니다');
+    // 셋리스트를 다 마치면 한 번만 축하(다시 열기 전까지)
+    if (set && set.songIds.length > 1 && window.Fx && V.cheered !== set.id) { V.cheered = set.id; Fx.finale(); }
+  }
 }
 function prevSong() {
   const set = V.set;
@@ -3839,6 +3850,8 @@ addEventListener('drop', e => {
   // 시작 모션 켜기/끄기 (앱보다 먼저 읽어야 해서 localStorage에 둔다)
   try { $('#introOn').checked = localStorage.getItem('bs-intro') !== 'off'; } catch (_) {}
   $('#introOn').addEventListener('change', e => { try { localStorage.setItem('bs-intro', e.target.checked ? 'on' : 'off'); } catch (_) {} toast(e.target.checked ? '다음에 앱을 열 때 시작 모션이 나옵니다' : '시작 모션을 껐습니다'); });
+  try { $('#fxOn').checked = localStorage.getItem('bs-fx') !== 'off'; } catch (_) { $('#fxOn').checked = true; }
+  $('#fxOn').addEventListener('change', e => { if (window.Fx) Fx.set(e.target.checked); toast(e.target.checked ? (Fx.on() ? '재미 효과를 켰습니다' : '이 기기의 \'동작 줄이기\' 설정 때문에 효과가 나오지 않습니다') : '재미 효과를 껐습니다'); });
   $('#introPlay').addEventListener('click', () => { try { sessionStorage.removeItem('bs-intro-seen'); localStorage.setItem('bs-intro', 'on'); } catch (_) {} location.reload(); });
 })();
 }
