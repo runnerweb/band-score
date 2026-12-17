@@ -43,26 +43,38 @@
   const SNDK = 'bs-fx-snd';
   let snd = load(SNDK);
   const sndOn = () => snd;
-  let ac = null, noise = null;
-  function audio() {
+  // 소리 장치(AudioContext)는 앱 전체에 하나: 메트로놈과 카운트인이 같이 쓴다.
+  // audio(who)로 빌리고 release(who)로 돌려준다. 아무도 안 쓰면 잠시 뒤 쉬게 해서 배터리를 아낀다
+  let ac = null, noise = null, idle = 0;
+  const users = new Set();
+  function audio(who) {
     try {
-      // iOS: 무음 스위치를 따르지 않게(메트로놈과 같은 방식)
+      // iOS: 기본 오디오 세션은 무음 스위치를 따르므로(ambient) 'playback'으로 바꾼다 (Safari 17+)
       try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (_) {}
       ac ||= new (window.AudioContext || window.webkitAudioContext)();
+      clearTimeout(idle); users.add(who);
       if (ac.state !== 'running') ac.resume();
-      if (!noise) {
-        const n = Math.floor(ac.sampleRate * 0.06);
-        noise = ac.createBuffer(1, n, ac.sampleRate);
-        const d = noise.getChannelData(0);
-        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 6);
-      }
       return ac;
     } catch (_) { return null; }
+  }
+  function release(who) {
+    users.delete(who); clearTimeout(idle);
+    // 이미 예약해 둔 마지막 소리가 끝날 만큼 기다렸다가
+    idle = setTimeout(() => { if (!users.size && ac && ac.state === 'running') ac.suspend().catch(() => {}); }, 300);
+  }
+  function noiseBuf() {
+    if (!noise) {
+      const n = Math.floor(ac.sampleRate * 0.06);
+      noise = ac.createBuffer(1, n, ac.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 6);
+    }
+    return noise;
   }
   function stick(t, accent) {
     const out = ac.createGain(); out.gain.value = accent ? 1 : 0.8; out.connect(ac.destination);
     // 딱: 잡음을 2.8kHz 근처로 걸러 짧게
-    const src = ac.createBufferSource(); src.buffer = noise;
+    const src = ac.createBufferSource(); src.buffer = noiseBuf();
     const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2800; bp.Q.value = 1.4;
     const ng = ac.createGain(); ng.gain.setValueAtTime(0.9, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
     src.connect(bp).connect(ng).connect(out);
@@ -89,9 +101,9 @@
       if (counting !== ov) return;
       timers.forEach(clearTimeout);
       for (const v of voices) { try { v.stop(); } catch (_) {} }
-      ov.remove(); counting = null; done();
-      // 소리를 다 냈으면 오디오를 쉬게 한다(배터리). 다음 카운트인 때 다시 깨운다
-      setTimeout(() => { if (!counting && ac && ac.state === 'running') ac.suspend().catch(() => {}); }, 300);
+      ov.remove(); counting = null;
+      if (ctx) release('count');
+      done();
     };
     // pointerdown에서 바로 닫으면 뒤따르는 click이 아래 셋리스트 버튼(✕·순서 바꾸기)에 떨어진다 → click으로 닫는다
     ov.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); finish(); });
@@ -101,7 +113,7 @@
       ov.querySelector('small').textContent = ['하나', '둘', '셋', '시작!'][n - 1];
     };
     // 소리는 오디오 시계로 미리 정확히 예약하고, 숫자는 그 시각에 맞춰 바꾼다
-    const lead = 0.15, ctx = sndOn() ? audio() : null;
+    const lead = 0.15, ctx = sndOn() ? audio('count') : null;
     const t0 = ctx ? ctx.currentTime + lead : 0;
     for (let i = 0; i < 4; i++) {
       if (ctx) voices.push(...stick(t0 + i * beat / 1000, i === 0));
@@ -157,5 +169,5 @@
   };
   start();
 
-  window.Fx = { on, pref: () => pref, set(v) { pref = !!v; store(FXK, v); sync(); }, sound: sndOn, setSound(v) { snd = !!v; store(SNDK, v); }, burst, burstAt, countIn, finale, stagger };
+  window.Fx = { on, pref: () => pref, set(v) { pref = !!v; store(FXK, v); sync(); }, audio, release, sound: sndOn, setSound(v) { snd = !!v; store(SNDK, v); }, burst, burstAt, countIn, finale, stagger };
 })();

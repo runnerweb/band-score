@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v83'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v84'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -3492,19 +3492,17 @@ function sched() {
   }
 }
 function mStart(countIn = false) {
-  try {
-    // iOS: 기본 오디오 세션은 무음 스위치를 따르므로(ambient) 'playback'으로 바꾼다 (Safari 17+)
-    try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (_) {}
-    M.ctx ||= new (window.AudioContext || window.webkitAudioContext)();
-    if (M.ctx.state !== 'running') M.ctx.resume();
-  } catch (_) { return toast('이 기기에서는 소리를 낼 수 없습니다'); }
   mStop();
+  // 소리 장치는 카운트인(fx.js)과 같이 쓰는 하나
+  M.ctx = window.Fx && Fx.audio('metro');
+  if (!M.ctx) return toast('이 기기에서는 소리를 낼 수 없습니다');
   M.on = true; M.countIn = countIn; M.beat = 0; M.next = M.ctx.currentTime + 0.08;
   M.timer = setInterval(sched, 25); sched();
   $('#beatDot').hidden = false;
   $('#mStart').textContent = '정지';
 }
 function mStop() {
+  if (M.timer && window.Fx) Fx.release('metro');
   M.gen++; M.on = false; clearInterval(M.timer); M.timer = 0;
   $('#beatDot').hidden = true;
   $('#mStart').textContent = '시작';
