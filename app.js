@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v88'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v89'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -2730,7 +2730,13 @@ function renderEvents() {
   nb.hidden = !n;
   if (n) {
     const s = evStart(n), yes = rsvpsOf(n.id).filter(r => r.status === 'yes').length;
-    nb.innerHTML = `<b>다음 ${esc(n.title)}</b><span>${s.getMonth() + 1}월 ${s.getDate()}일(${DOW[s.getDay()]}) ${pad(s.getHours())}:${pad(s.getMinutes())}${n.place ? ' · ' + esc(n.place) : ''}${yes ? ` · 참석 ${yes}명` : ''}</span>`;
+    const day = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const left = Math.max(0, Math.round((day(s) - day(now)) / 864e5)), t = esc(n.title);
+    const when = `${s.getMonth() + 1}월 ${s.getDate()}일(${DOW[s.getDay()]}) ${pad(s.getHours())}:${pad(s.getMinutes())}`;
+    nb.setAttribute('aria-label', `다음 ${n.title}: ${when}${n.place ? ', ' + n.place : ''}${yes ? `, 참석 ${yes}명` : ''}`);
+    nb.innerHTML = `<span class="stub"><small>${t}</small>${left < 2 ? `<b class="kr">${left ? '내일' : '오늘'}</b>` : `<b>${left}</b><em>일 남음</em>`}</span>`
+      + `<span class="tmain"><span class="tbody"><span class="when">${when.replace(/ (\d\d:\d\d)$/, ' <i>$1</i>')}</span>`
+      + `<span class="tags">${n.place ? `<span class="tag">${esc(n.place)}</span>` : ''}${yes ? `<span class="tag ok">참석 ${yes}명</span>` : ''}</span></span></span>`;
   }
   if (SEL.kind === 'events') selDecorate();
 }

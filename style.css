@@ -346,13 +346,29 @@ dialog .row-btns{margin-top:6px;padding-top:16px;border-top:1px solid var(--line
   box-shadow:0 0 0 4px #e5383b33,0 10px 24px -6px #000;cursor:pointer}
 
 /* ---------- 합주 일정 ---------- */
-.nextev{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:14px;width:100%;text-align:left;border:1px solid #e5383b33;
-  background:linear-gradient(110deg,#2a1517 0%,#1a1113 45%,var(--panel) 100%);border-radius:var(--r-lg);padding:16px 18px;margin-bottom:22px;cursor:pointer;color:var(--ink);
-  box-shadow:0 12px 30px -14px #e5383b55,0 1px 0 #ffffff0d inset;position:relative;overflow:hidden}
-.nextev::before{content:"";grid-row:1/3;width:10px;height:10px;border-radius:50%;background:var(--red);box-shadow:0 0 0 4px var(--red-glow),0 0 14px var(--red)}
-.nextev::after{content:"";grid-row:1/3;grid-column:3;width:18px;height:18px;background:var(--mute);-webkit-mask:var(--i-chev) center/contain no-repeat;mask:var(--i-chev) center/contain no-repeat}
-.nextev b{grid-column:2;font-size:12px;font-weight:800;color:#ff8a84;letter-spacing:.08em}
-.nextev span{grid-column:2;font-size:16px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 다음 합주: 반으로 접히는 티켓. 왼쪽은 남은 날, 오른쪽은 날짜·시간과 꼬리표 */
+.nextev{--notch:11px;display:grid;grid-template-columns:88px minmax(0,1fr);width:100%;padding:0;border:0;background:none;text-align:left;color:var(--ink);cursor:pointer;margin-bottom:22px;border-radius:22px;
+  filter:drop-shadow(0 2px 0 #f2d9bf) drop-shadow(0 12px 14px #c2733a2e);transition:transform .25s var(--spring,ease)}
+.nextev:active{transform:rotate(-1deg) scale(.985)}
+.nextev .stub,.nextev .tmain{-webkit-mask:var(--tk-m) top/100% 51% no-repeat,var(--tk-m2) bottom/100% 51% no-repeat;mask:var(--tk-m) top/100% 51% no-repeat,var(--tk-m2) bottom/100% 51% no-repeat}
+.nextev .stub{--tk-m:radial-gradient(circle var(--notch) at 100% 0,#0000 98%,#000);--tk-m2:radial-gradient(circle var(--notch) at 100% 100%,#0000 98%,#000);
+  border-radius:22px 0 0 22px;background:#fff0e4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:14px 6px;text-align:center}
+.nextev .stub small{max-width:100%;font-size:12px;font-weight:800;color:#c8461a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nextev .stub b{font-size:30px;font-weight:900;color:var(--red);line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.nextev .stub b.kr{font-size:24px;letter-spacing:-.02em;margin-top:2px}
+.nextev .stub em{font-style:normal;font-size:12px;font-weight:800;color:#c8461a}
+.nextev .tmain{--tk-m:radial-gradient(circle var(--notch) at 0 0,#0000 98%,#000);--tk-m2:radial-gradient(circle var(--notch) at 0 100%,#0000 98%,#000);
+  border-radius:0 22px 22px 0;padding:14px 14px 14px 16px;display:flex;align-items:center;gap:10px;
+  background:linear-gradient(var(--line-2) 50%,#0000 0) 0 calc(var(--notch) + 4px)/2px 8px repeat-y,var(--panel)}
+.nextev .tbody{flex:1;display:flex;flex-direction:column;gap:7px}
+.nextev .when{font-size:17px;font-weight:900;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nextev .when i{font-style:normal;color:#c8461a;font-variant-numeric:tabular-nums}
+.nextev .tags{display:flex;gap:6px}
+.nextev .tags:empty{display:none}
+.nextev .tag{font-size:12.5px;font-weight:800;color:var(--ink-2);background:var(--bg);border-radius:999px;padding:4px 10px;box-shadow:inset 0 0 0 1.5px var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nextev .tag.ok{color:#11744a;background:#e3f8ec;box-shadow:none;flex:none}
+.nextev .tmain::after{content:"";flex:none;width:18px;height:18px;background:var(--mute);-webkit-mask:var(--i-chev) center/contain no-repeat;mask:var(--i-chev) center/contain no-repeat}
+@media (prefers-reduced-motion:reduce){.nextev{transition:none}}
 .evlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}
 .ev{display:grid;grid-template-columns:76px minmax(0,1fr);gap:20px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:20px;box-shadow:var(--shadow)}
 .ev.past{opacity:.6}
@@ -933,7 +949,6 @@ dialog::backdrop{background:#1b1b2a55}
 .selbox{background:var(--panel)}
 .row.picked{background:color-mix(in srgb,var(--red) 10%,transparent)}
 .dragout{background:var(--panel-2)}
-.nextev{background:linear-gradient(110deg,color-mix(in srgb,var(--red) 14%,var(--panel)) 0%,var(--panel) 100%)}
 .ev,.card,.calcell{background:var(--panel)}
 .evmemo,.rsvp,.evdate{background:var(--bg-2)}
 /* 뷰어: 밝은 회색 무대 위 흰 종이 */
