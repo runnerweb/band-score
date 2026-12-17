@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v82'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v83'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -90,16 +90,53 @@ const entryId = id => (isFE(id) ? folderRep(id.slice(2)) : id);
 const entrySong = id => songById(entryId(id));
 const entryName = id => (isFE(id) ? id.slice(2) : songName(songById(id)));
 const folderEntry = f => folderRep(f) || 'f:' + f;
-// 폴더 이름이 바뀌거나 폴더가 없어지면 셋리스트의 빈 폴더 항목도 고친다(to가 없으면 뺀다)
-async function fixSetEntries(from, to) {
+// 셋리스트 항목 고치기: fn(id)가 undefined면 그대로, null이면 빼고, 값이면 바꾼다.
+// 바뀐 항목만 같은 곡이 이미 있을 때 뺀다(일부러 두 번 넣은 앙코르 곡 등은 건드리지 않는다)
+function remapSets(fn) {
+  const dirty = [];
   for (const set of S.sets) {
-    if (!set.songIds.includes('f:' + from)) continue;
-    const next = [];
-    for (const id of set.songIds) {
-      const v = id === 'f:' + from ? to : id;
-      if (v && !next.some(x => songKey(x) === songKey(v))) next.push(v);
-    }
-    set.songIds = next; await saveSet(set);
+    const vals = set.songIds.map(fn);
+    if (vals.every(v => v === undefined)) continue;
+    const seen = new Set(set.songIds.filter((_, i) => vals[i] === undefined).map(songKey)), next = [];
+    set.songIds.forEach((id, i) => {
+      const v = vals[i], k = v && songKey(v);
+      if (v === undefined) next.push(id);
+      else if (v && !seen.has(k)) { seen.add(k); next.push(v); }
+    });
+    if (next.length !== set.songIds.length || next.some((x, i) => x !== set.songIds[i])) { set.songIds = next; dirty.push(set); }
+  }
+  return Promise.all(dirty.map(saveSet));
+}
+// 폴더 이름이 바뀌거나 폴더가 없어지면 셋리스트의 빈 폴더 항목도 고친다(to가 없으면 뺀다)
+const fixSetEntries = (from, to) => remapSets(id => (id === 'f:' + from ? to || null : undefined));
+// 악보를 지우거나(del) 다른 폴더로 옮기기 '전에' 부른다. 그 악보가 폴더(곡)의 대표로 셋리스트에 들어 있으면
+// 같은 폴더의 남은 파트로 바꿔서 곡이 셋리스트에서 빠지지 않게 한다. 남은 파트가 없으면 지울 때는 빈 폴더 항목(폴더가 남을 때) 또는 빼기
+function setsLosing(list, del) {
+  const ids = new Set(list.map(s => s.id));
+  return remapSets(id => {
+    if (!ids.has(id)) return undefined;
+    const f = folderOf(songById(id)), rest = f ? folderParts(f).filter(p => !ids.has(p.id)) : [];
+    if (rest.length) return rest[0].id;
+    if (!del) return undefined;
+    return f && S.folders.some(x => x.name === f) ? 'f:' + f : null;
+  });
+}
+// 악보를 폴더 f로 옮기거나(f가 ''면 폴더에서 빼기) 할 때 셋리스트를 함께 맞춘다. apply()가 곡을 실제로 고치고 저장한다.
+// 옮기기 전: 폴더(곡)의 대표로 들어 있던 악보는 남은 파트로 바꾸고, 옮긴 뒤: 옮긴 악보 때문에 같은 곡이 두 번 생기면 그 항목만 뺀다
+async function refile(list, f, apply) {
+  const moving = list.filter(s => folderOf(s) !== f), ids = new Set(moving.map(s => s.id));
+  await setsLosing(moving, false);
+  await apply();
+  if (f && ids.size) await remapSets(id => (ids.has(id) ? id : undefined));
+}
+// 악보 지우기(밴드 공유본 포함). 셋리스트에서 폴더 곡이 빠지지 않게 먼저 고친다.
+// 다른 멤버가 지운 것을 받을 때는 셋리스트도 서버에서 오므로 removeLocalSong만 쓴다
+async function deleteSongs(list) {
+  await setsLosing(list, true);
+  for (const s of list) {
+    if (V.open && V.song && V.song.id === s.id) { if (location.hash === '#play') history.back(); closeViewer(); }
+    if (s.synced && Sync.isOn()) { try { await Sync.deleteSong(s.id); } catch (e) { toast(`'${s.title}' 밴드에서 지우지 못했습니다: ${e.message}`); } }
+    await removeLocalSong(s.id);
   }
 }
 function addToSet(set, ids) {
@@ -194,7 +231,7 @@ $('#songList').addEventListener('click', e => {
   const row = b.closest('.row'), id = row.dataset.id;
   if (b.dataset.act === 'fold') { const f = row.dataset.folder; if (openFolders.has(f)) openFolders.delete(f); else openFolders.add(f); renderSongs(); }
   else if (b.dataset.act === 'addpart') { $('#partIn').dataset.folder = row.dataset.folder; $('#partIn').click(); }
-  else if (b.dataset.act === 'delfolder') delFolder(row.dataset.folder);
+  else if (b.dataset.act === 'delfolder') askDelFolder(false, row.dataset.folder);
   else if (b.dataset.act === 'frename') openRename('songs', row.dataset.folder);
   else if (b.dataset.act === 'ftoset') openToSet([folderEntry(row.dataset.folder)], `'${row.dataset.folder}' 곡을 셋리스트에 추가`);
   else if (b.dataset.act === 'open') openSong(id);
@@ -317,7 +354,7 @@ async function renameFolder(sets, old, name) {
     // 내 파트 기억도 새 이름으로 옮긴다
     const pp = partPref(); if (pp[old] && !pp[name]) { pp[name] = pp[old]; delete pp[old]; try { localStorage.setItem(PARTK, JSON.stringify(pp)); } catch (_) {} }
     const moving = S.songs.filter(x => folderOf(x) === old);
-    for (const x of moving) { x.folder = name; if (exists) delete x.ord; await saveSong(x); n++; }
+    await refile(moving, name, async () => { for (const x of moving) { x.folder = name; if (exists) delete x.ord; await saveSong(x); n++; } });
     renderSongs(); renderSets();
     if (V.open) updateChrome();
   }
@@ -355,13 +392,7 @@ async function askDelFolder(sets, name) {
       if (S.openSetId === s.id) S.openSetId = null;
     }
   } else {
-    for (const s of inside) {
-      if (V.open && V.song && V.song.id === s.id) { if (location.hash === '#play') history.back(); closeViewer(); }
-      if (s.synced && Sync.isOn()) { try { await Sync.deleteSong(s.id); } catch (e) { toast(`'${s.title}' 밴드에서 지우지 못했습니다: ${e.message}`); } }
-      await removeLocalSong(s.id);
-    }
-    const gone = new Set(inside.map(s => s.id));
-    for (const set of S.sets) if (set.songIds.some(id => gone.has(id))) { set.songIds = set.songIds.filter(id => !gone.has(id)); await saveSet(set); }
+    await deleteSongs(inside);
   }
   await (sets ? delSetFolder(name, true) : delFolder(name, true));
   renderSongs(); renderSets();
@@ -558,10 +589,9 @@ $('#songForm').addEventListener('submit', async e => {
   s.bpm = f.bpm.value ? String(Math.round(+f.bpm.value)) : ''; s.memo = f.memo.value.trim();
   const nf = f.folder.value.trim();
   s.part = nf ? (f.part.value.trim() || guessPart(s.title)) : f.part.value.trim();
-  s.folder = nf;
   if (nf) openFolders.add(nf);
   $('#songDlg').close();
-  await saveSong(s);
+  await refile([s], nf, () => { s.folder = nf; return saveSong(s); });
   renderSongs();
   if (V.song && V.song.id === s.id) updateChrome();
 });
@@ -569,9 +599,7 @@ $('#songDel').addEventListener('click', async () => {
   const s = songById(editingId); if (!s) return;
   $('#songDlg').close();
   if (!(await ask(`'${s.title}'을(를) 삭제할까요?${s.synced && Sync.isOn() ? ' 밴드 멤버 모두에게서 지워집니다.' : ''}`, '삭제'))) return;
-  if (s.synced && Sync.isOn()) { try { await Sync.deleteSong(s.id); } catch (e) { toast('밴드에서 지우지 못했습니다: ' + e.message); } }
-  await removeLocalSong(s.id);
-  for (const set of S.sets) if (set.songIds.includes(s.id)) { set.songIds = set.songIds.filter(x => x !== s.id); await saveSet(set); }
+  await deleteSongs([s]);
   renderSongs(); renderSets();
 });
 async function removeLocalSong(id) {
@@ -668,7 +696,7 @@ $('#setList').addEventListener('click', e => {
   if (b.dataset.act === 'sdel') return delSetFolder(f);
   if (b.dataset.act === 'frename') return openRename('sets', f);
   const id = row.dataset.id;
-  if (b.dataset.act === 'play') playSet(id, 0);
+  if (b.dataset.act === 'play') playSet(id);
   else { S.openSetId = id; renderSets(); }
 });
 $('#setBack').addEventListener('click', () => { if (SEL.kind === 'setsongs') selEnd(); S.openSetId = null; freshSet = null; renderSets(); });
@@ -676,9 +704,9 @@ $('#setName').addEventListener('change', async e => { const s = setById(S.openSe
 // 처음부터 시작: 첫 곡 BPM에 맞춘 카운트인 1·2·3·4 뒤에 연다(재미 효과를 끄면 바로)
 $('#setPlay').addEventListener('click', () => {
   const set = setById(S.openSetId);
-  if (!set || !set.songIds.length) return playSet(S.openSetId, 0);
-  const first = entrySong(set.songIds[0]);
-  if (window.Fx && first) Fx.countIn(first.bpm, () => playSet(set.id, 0)); else playSet(set.id, 0);
+  if (!set || !set.songIds.length) return playSet(S.openSetId);
+  const first = entrySong(set.songIds[firstEntry(set)]);
+  if (window.Fx && first) Fx.countIn(first.bpm, () => playSet(set.id)); else playSet(set.id);
 });
 $('#setDel').addEventListener('click', async () => {
   const s = setById(S.openSetId); if (!s) return;
@@ -768,8 +796,17 @@ function playSet(id, idx) {
   const set = setById(id);
   if (!set || !set.songIds.length) return toast('셋리스트에 곡이 없습니다');
   V.cheered = null;
-  openEntry(set, idx);
+  // idx 없이 처음부터 틀면 첫 곡이 아직 빈 폴더여도 열 수 있는 곡부터. 줄을 직접 누르면 그 곡(빈 폴더면 안내)
+  openEntry(set, idx ?? firstEntry(set));
 }
+// 열 수 있는 항목인가: 빈 폴더·이 기기에 없는 곡이 아니면(파트를 고르지 않고 있는지만 본다)
+const canOpen = id => (isFE(id) ? S.songs.some(s => folderOf(s) === id.slice(2)) : !!songById(id));
+// from 다음(dir 1)·이전(dir -1)에서 열 수 있는 곡 위치(없으면 -1)
+function entryStep(set, from, dir) {
+  for (let i = from + dir; i >= 0 && i < set.songIds.length; i += dir) if (canOpen(set.songIds[i])) return i;
+  return -1;
+}
+const firstEntry = set => Math.max(0, entryStep(set, -1, 1));
 // 셋리스트 idx번째 곡 열기. 빈 폴더면 안내만 한다
 function openEntry(set, idx, opt = {}) {
   const raw = set.songIds[idx], id = entryId(raw);
@@ -1093,8 +1130,8 @@ function prev() {
   else stage.scrollBy({ top: -stage.clientHeight * 0.85, behavior: 'smooth' });
 }
 function nextSong() {
-  const set = V.set;
-  if (set && set.songIds[V.idx + 1]) openEntry(set, V.idx + 1);
+  const set = V.set, i = set ? entryStep(set, V.idx, 1) : -1;
+  if (i >= 0) { openEntry(set, i); if (i > V.idx + 1) toast(`악보가 없는 곡 ${i - V.idx - 1}개를 건너뛰었습니다`); }
   else {
     toast(set ? '셋리스트의 마지막 곡입니다' : '마지막 페이지입니다');
     // 셋리스트를 다 마치면 한 번만 축하(다시 열기 전까지)
@@ -1103,7 +1140,8 @@ function nextSong() {
 }
 function prevSong() {
   const set = V.set;
-  if (set && V.idx > 0) { const s = entrySong(set.songIds[V.idx - 1]); openEntry(set, V.idx - 1, { page: s ? s.pages || 1 : 1 }); }
+  const i = set ? entryStep(set, V.idx, -1) : -1;
+  if (i >= 0) openEntry(set, i, { page: entrySong(set.songIds[i]).pages || 1 });
   else toast('첫 페이지입니다');
 }
 $('#vNextSong').addEventListener('click', nextSong);
@@ -2839,7 +2877,7 @@ $('#tab-events').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   if (b.dataset.act === 'edit') editEvent(ev.id);
   else if (b.dataset.act === 'copy') editEvent(null, null, ev);
-  else if (b.dataset.act === 'set') playSet(ev.setId, 0);
+  else if (b.dataset.act === 'set') playSet(ev.setId);
   else if (b.dataset.act === 'ics') downloadIcs(ev);
 });
 /* ---------- 선택 (여러 개 골라 한 번에 삭제·셋리스트에 추가) ---------- */
@@ -2924,13 +2962,7 @@ $('#selDel').addEventListener('click', async () => {
   if (k === 'songs') {
     const list = ids.map(songById).filter(Boolean), shared = list.some(s => s.synced) && Sync.isOn();
     if (!(await ask(`선택한 곡 ${list.length}개를 삭제할까요?${shared ? ' 공유된 곡은 밴드 멤버 모두에게서 지워집니다.' : ''}`, `${list.length}곡 삭제`))) return;
-    for (const s of list) {
-      if (V.open && V.song && V.song.id === s.id) { if (location.hash === '#play') history.back(); closeViewer(); }
-      if (s.synced && Sync.isOn()) { try { await Sync.deleteSong(s.id); } catch (e) { toast(`'${s.title}' 밴드에서 지우지 못했습니다: ${e.message}`); } }
-      await removeLocalSong(s.id);
-    }
-    const gone = new Set(list.map(s => s.id));
-    for (const set of S.sets) if (set.songIds.some(id => gone.has(id))) { set.songIds = set.songIds.filter(id => !gone.has(id)); await saveSet(set); }
+    await deleteSongs(list);
     toast(`곡 ${list.length}개를 삭제했습니다`);
   } else if (k === 'sets') {
     const list = ids.map(setById).filter(Boolean);
@@ -2990,7 +3022,9 @@ function gripDrag(e, { label, over, drop, end }) {
   const g = document.createElement('div'); g.className = 'dragghost'; g.textContent = label; document.body.append(g);
   let x = e.clientX, y = e.clientY, tgt = null, raf = 0;
   dragOn = true; document.body.classList.add('dragging-list');
-  const place = () => { g.style.transform = `translate(${Math.min(x + 14, innerWidth - g.offsetWidth - 6)}px, ${y - 46}px)`; };
+  const gw = g.offsetWidth; // 이름표 폭은 끄는 동안 그대로
+  // translate 속성은 효과 애니메이션(transform)과 겹치지 않고 합쳐진다
+  const place = () => { g.style.translate = `${Math.min(x + 14, innerWidth - gw - 6)}px ${y - 46}px`; };
   const tick = () => {
     if (!dragOn) return;
     const tb = $('.tabs').getBoundingClientRect(), lo = tb.top > innerHeight / 2 ? tb.top : innerHeight;
@@ -3018,11 +3052,13 @@ async function moveToFolder(list, f, at, after) {
   let i = cur.length;
   if (at) { const j = cur.findIndex(s => s.id === at); if (j >= 0) i = j + (after ? 1 : 0); }
   const order = [...cur.slice(0, i), ...list, ...cur.slice(i)];
-  for (const [k, s] of order.entries()) {
-    const was = folderOf(s) === f;
-    if (!was) { s.folder = f; if (!(s.part || '').trim()) s.part = guessPart(s.title); }
-    if (!was || s.ord !== k) { s.ord = k; await saveSong(s); }
-  }
+  await refile(list, f, async () => {
+    for (const [k, s] of order.entries()) {
+      const was = folderOf(s) === f;
+      if (!was) { s.folder = f; if (!(s.part || '').trim()) s.part = guessPart(s.title); }
+      if (!was || s.ord !== k) { s.ord = k; await saveSong(s); }
+    }
+  });
   openFolders.add(f);
 }
 $('#songList').addEventListener('pointerdown', e => {
@@ -3063,7 +3099,7 @@ function songDrag(e, row) {
       }
       if (t.out) {
         const gone = list.filter(folderOf);
-        for (const s of gone) { s.folder = ''; delete s.ord; await saveSong(s); }
+        await refile(gone, '', async () => { for (const s of gone) { s.folder = ''; delete s.ord; await saveSong(s); } });
         if (sel) selEnd(); renderSongs(); renderSets();
         return toast(`악보 ${gone.length}개를 폴더에서 뺐습니다`);
       }
@@ -3189,7 +3225,7 @@ $('#grpDlg').addEventListener('close', async () => {
   if ($('#grpDlg').returnValue !== 'ok' || SEL.kind !== 'songs') return;
   const name = $('#grpName').value.trim(); if (!name) return toast('곡(폴더) 이름을 입력하세요');
   const list = [...SEL.ids].map(songById).filter(Boolean);
-  for (const s of list) { s.folder = name; delete s.ord; if (!(s.part || '').trim()) s.part = guessPart(s.title); await saveSong(s); }
+  await refile(list, name, async () => { for (const s of list) { s.folder = name; delete s.ord; if (!(s.part || '').trim()) s.part = guessPart(s.title); await saveSong(s); } });
   openFolders.add(name);
   selEnd(); renderSongs(); renderSets();
   toast(`'${name}'에 악보 ${list.length}개를 묶었습니다`);
@@ -3761,7 +3797,7 @@ Sync.hooks.onNav = async p => {
   const mine = myPartOf(p.songId);
   if (V.open && V.song && V.song.id === mine) return hasMark() ? jumpToMark(p.mark, true) : goPage(p.page);
   await openSong(p.songId, { page: p.page, set: p.setId ? setById(p.setId) || null : null, idx: p.idx || 0, remote: true });
-  if (V.song && V.song.id === p.songId && hasMark()) jumpToMark(p.mark, true);
+  if (V.song && V.song.id === mine && hasMark()) jumpToMark(p.mark, true);
 };
 Sync.hooks.onLib = debounce(() => pullLibrary(true), 800);
 Sync.hooks.onMarks = p => {
@@ -3850,9 +3886,9 @@ addEventListener('drop', e => {
   // 시작 모션 켜기/끄기 (앱보다 먼저 읽어야 해서 localStorage에 둔다)
   try { $('#introOn').checked = localStorage.getItem('bs-intro') !== 'off'; } catch (_) {}
   $('#introOn').addEventListener('change', e => { try { localStorage.setItem('bs-intro', e.target.checked ? 'on' : 'off'); } catch (_) {} toast(e.target.checked ? '다음에 앱을 열 때 시작 모션이 나옵니다' : '시작 모션을 껐습니다'); });
-  try { $('#fxOn').checked = localStorage.getItem('bs-fx') !== 'off'; } catch (_) { $('#fxOn').checked = true; }
+  $('#fxOn').checked = !window.Fx || Fx.pref();
   $('#fxOn').addEventListener('change', e => { if (window.Fx) Fx.set(e.target.checked); toast(e.target.checked ? (Fx.on() ? '재미 효과를 켰습니다' : '이 기기의 \'동작 줄이기\' 설정 때문에 효과가 나오지 않습니다') : '재미 효과를 껐습니다'); });
-  try { $('#fxSnd').checked = localStorage.getItem('bs-fx-snd') !== 'off'; } catch (_) { $('#fxSnd').checked = true; }
+  $('#fxSnd').checked = !window.Fx || Fx.sound();
   $('#fxSnd').addEventListener('change', e => { if (window.Fx) Fx.setSound(e.target.checked); toast(e.target.checked ? '카운트인 때 스틱 소리를 냅니다' : '카운트인을 소리 없이 합니다'); });
   // 들어 보기: 카운트인을 한 번 보여 준다(재미 효과가 꺼져 있으면 안내만)
   $('#fxSndTry').addEventListener('click', () => { if (!window.Fx) return; if (!Fx.on()) return toast('재미 효과가 꺼져 있어 카운트인이 나오지 않습니다'); Fx.countIn(120, () => toast('이렇게 셋리스트가 시작됩니다')); });

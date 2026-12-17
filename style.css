@@ -908,7 +908,7 @@ body.dragging-list{user-select:none;-webkit-user-select:none;cursor:grabbing}
 body{background:var(--bg);color:var(--ink)}
 .top{background:color-mix(in srgb,var(--bg) 85%,transparent);border-bottom:1px solid var(--line)}
 @media (max-width:700px){.top{background:var(--bg)}
-  .tabs{background:color-mix(in srgb,var(--panel) 92%,transparent);border-top:1px solid var(--line)}}
+  .tabs{border-top:1px solid var(--line)}}
 .tabs{background:color-mix(in srgb,var(--tint) 5%,transparent);border-color:var(--line)}
 .pill{background:var(--panel);border-color:var(--line-2);color:var(--ink-2)}
 .pill:hover{background:var(--panel-2)}
@@ -918,14 +918,12 @@ body{background:var(--bg);color:var(--ink)}
 .meta>*{background:color-mix(in srgb,var(--tint) 5%,transparent);border-color:var(--line)}
 .meta .cloud{color:#13804a;background:#2fbf711f;border-color:#2fbf7140}
 .meta .aud{color:#c2272b;background:#e5383b14;border-color:#e5383b33}
-.mono{color:var(--ink);box-shadow:none}
 .row.folder.open{background:color-mix(in srgb,var(--tint) 3%,transparent)}
 .row.part,.row.addpart{background:color-mix(in srgb,var(--tint) 3.5%,transparent)}
 .btn.ghost:hover{background:color-mix(in srgb,var(--tint) 6%,transparent)}
 .btn.danger{color:#d62828}
 .btn.danger:not(:disabled){background:#e5383b14}
 input[type=search],input:not([type]),input[type=number],input[type=url],input[type=date],input[type=time],select,textarea{background-color:var(--panel);border-color:var(--line-2);color:var(--ink)}
-input::placeholder,textarea::placeholder{color:var(--dim)}
 .title-in{background-color:var(--panel)!important}
 dialog{background:var(--panel);box-shadow:0 30px 80px -20px #1b1b2a55}
 dialog::backdrop{background:#1b1b2a55}
@@ -944,7 +942,7 @@ dialog::backdrop{background:#1b1b2a55}
 .vtitle span,.vbottom span,.vlead{color:var(--mute)}
 .vbtn,.seg,.chip{background:color-mix(in srgb,var(--tint) 5%,transparent);border-color:var(--line-2);color:var(--ink)}
 .vbtn:hover{background:color-mix(in srgb,var(--tint) 9%,transparent)}
-.vbtn.on,.seg button.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.seg button.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .seg button{color:var(--ink-2)}
 .vpage{background:color-mix(in srgb,var(--tint) 6%,transparent);border-color:var(--line-2)}
 #vPart{background:var(--panel);color:var(--ink);border-color:var(--line-2)}
@@ -969,27 +967,26 @@ dialog::backdrop{background:#1b1b2a55}
   --i-settings:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='8' y='1.8' width='8' height='12.5' rx='4'/%3E%3Cpath d='M5 11a1.1 1.1 0 0 1 2.2 0 4.8 4.8 0 0 0 9.6 0 1.1 1.1 0 0 1 2.2 0 7 7 0 0 1-5.9 6.9v2.3h2.6a1.1 1.1 0 0 1 0 2.2H8.3a1.1 1.1 0 0 1 0-2.2h2.6v-2.3A7 7 0 0 1 5 11z'/%3E%3C/svg%3E");
   --i-play:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 5.2c0-1.4 1.5-2.2 2.7-1.5l10 6.3a1.8 1.8 0 0 1 0 3L9.7 19.3c-1.2.7-2.7-.1-2.7-1.5z'/%3E%3C/svg%3E");
 }
-body{background:radial-gradient(900px 500px at 90% -120px,#ffd9c2 0%,transparent 60%),radial-gradient(700px 500px at -10% 30%,#ffeec2 0%,transparent 60%),var(--bg) fixed}
+body{background:radial-gradient(900px 500px at 90% -120px,#ffd9c2 0%,transparent 60%),radial-gradient(700px 500px at -10% 30%,#ffeec2 0%,transparent 60%),var(--bg)}
 h2,.row .t,.btn,.tabs button{letter-spacing:-.01em}
 .head h2{font-weight:900}
 /* 말랑한 버튼: 눌리면 쏙 들어간다 */
-.btn{border:0;background:var(--panel);box-shadow:var(--clay),0 4px 0 #efcfae,0 10px 18px -10px #c2733a66;border-radius:999px;transition:transform .12s cubic-bezier(.3,1.6,.5,1),box-shadow .12s}
-.btn:hover{background:#fffaf4}
-.btn:active{transform:translateY(3px);box-shadow:var(--clay),0 1px 0 #efcfae}
-.btn.primary{background:linear-gradient(180deg,#ff8a5c,#ff6b3d);color:#fff;box-shadow:inset 0 -4px 0 #00000022,inset 0 2px 0 #ffffff66,0 4px 0 #d9531f,0 12px 22px -10px #ff6b3d}
+.btn{border:0;background:var(--panel);box-shadow:var(--clay),0 4px 0 var(--line-2),0 10px 18px -10px #c2733a66;border-radius:999px;transition:transform .22s var(--spring),box-shadow .12s}
+.btn:hover{background:var(--bg-2)}
+.btn:active{box-shadow:var(--clay),0 1px 0 var(--line-2)}
+.btn.primary{background:linear-gradient(180deg,var(--red-hi),var(--red));color:#fff;box-shadow:inset 0 -4px 0 #00000022,inset 0 2px 0 #ffffff66,0 4px 0 #d9531f,0 12px 22px -10px var(--red)}
 .btn.primary:hover{background:linear-gradient(180deg,#ff9669,#ff7347)}
 .btn.primary:active{box-shadow:inset 0 -2px 0 #00000022,0 1px 0 #d9531f}
 .selbtn.on{background:var(--ink);color:#fff;box-shadow:0 4px 0 #000}
 /* 탭: 고른 탭은 말랑한 알약 + 아이콘이 통 튄다 */
-.tabs button.on{background:var(--panel);color:var(--red);box-shadow:var(--clay),0 3px 0 #efcfae}
+.tabs button.on{background:var(--panel);color:var(--red);box-shadow:var(--clay),0 3px 0 var(--line-2)}
 @media (max-width:700px){
   .tabs{padding-top:8px}
   .tabs button{color:#b39580}
   .tabs button.on{background:#fff0e4;color:var(--red);box-shadow:none;border-radius:18px}
-  .tabs button.on::before{background:var(--red);animation:boing .5s cubic-bezier(.3,1.8,.5,1)}
+  .tabs button.on::before{background:var(--red)}
 }
-@keyframes boing{0%{transform:scale(.6) rotate(-12deg)}100%{transform:none}}
-.pill{box-shadow:var(--clay),0 3px 0 #efcfae;border:0}
+.pill{box-shadow:var(--clay),0 3px 0 var(--line-2);border:0}
 /* 목록 카드 */
 .list{border:0;box-shadow:var(--shadow);border-radius:var(--r-lg)}
 .row+.row::after{border-color:#f7ebde}
@@ -1001,7 +998,7 @@ h2,.row .t,.btn,.tabs button{letter-spacing:-.01em}
 .list > .row:nth-child(5n+4) > .mono{background:#ffe48a;color:#7a5a00}
 .list > .row:nth-child(5n+5) > .mono{background:#ffc9df;color:#9a2655}
 .numbered .row::before{background:#fff0e4;color:var(--red)}
-.mono.has-audio{background:#ff6b3d!important;color:#fff!important}
+.mono.has-audio{background:var(--red)!important;color:#fff!important}
 .row.folder .mono.fold{background:#ffe48a!important;color:#7a5a00!important}
 .row.folder .mono.fold::before{background:#ffd04d;border:0;transform:translate(4px,-4px) rotate(6deg)}
 .row.folder .fcount{background:var(--red);box-shadow:0 2px 0 #d9531f}
@@ -1012,14 +1009,13 @@ h2,.row .t,.btn,.tabs button{letter-spacing:-.01em}
 input[type=search],input:not([type]),select,textarea{border-radius:999px;border:2px solid var(--line)}
 textarea{border-radius:18px}
 .title-in{border-radius:18px!important;border:2px solid var(--line)!important}
-input:focus,select:focus,textarea:focus{border-color:#ff6b3d99;box-shadow:0 0 0 4px #ff6b3d22}
+input:focus,select:focus,textarea:focus{border-color:color-mix(in srgb,var(--red) 60%,transparent);box-shadow:0 0 0 4px color-mix(in srgb,var(--red) 13%,transparent)}
 dialog{border:0;border-radius:28px}
 @media (max-width:700px){dialog{border-radius:30px 30px 0 0}}
 .picklist{border-radius:20px;border:2px solid var(--line)}
-.picklist input{accent-color:var(--red)}
 .vbtn{border-radius:14px}
 .vbtn.on{background:var(--red);border-color:var(--red);color:#fff}
-@media (max-width:700px){.tabs{background:#fffdfa!important;box-shadow:0 -8px 24px -16px #c2733a66}}
+@media (max-width:700px){.tabs{background:#fffdfa;box-shadow:0 -8px 24px -16px #c2733a66}}
 
 /* 어두운 화면용으로 색을 박아 둔 곳 고치기 */
 .lockbadge{background:color-mix(in srgb,var(--panel) 96%,transparent);color:var(--ink);box-shadow:0 14px 34px -14px #7a3d1266}
@@ -1042,14 +1038,13 @@ dialog{border:0;border-radius:28px}
 .mpanel b,.ahead b{color:var(--ink)}
 .chip.cur{color:#fff}
 .mk span{color:#fff}
-.vbtn.primary{background:linear-gradient(180deg,#ff8a5c,#ff6b3d);border-color:#ff6b3d;color:#fff}
+.vbtn.primary{background:linear-gradient(180deg,var(--red-hi),var(--red));border-color:var(--red);color:#fff}
 .metro input[type=range],.chk input,.picklist input{accent-color:var(--red)}
 /* 시작 화면(로고 모션)도 밝게 */
-#intro{background:var(--bg)!important}
-.in-hk{fill:#3b2416}.in-hg{fill:#f1dcc8}
-.in-guide>*{stroke:#3b2416}
-@keyframes inInk{to{fill:#3b2416}}
-#intro.reduce .in-row path{fill:#3b2416}
+.in-hk{fill:var(--ink)}.in-hg{fill:#f1dcc8}
+.in-guide>*{stroke:var(--ink)}
+@keyframes inInk{to{fill:var(--ink)}}
+#intro.reduce .in-row path{fill:var(--ink)}
 
 /* ==================== 재미 효과 (fx.js와 짝) ==================== */
 /* 재미 애니메이션 층. 악보를 보는 중(#viewer)에는 아무것도 움직이지 않는다 */
@@ -1066,7 +1061,7 @@ dialog{border:0;border-radius:28px}
 @keyframes fx-row{from{opacity:0;transform:translateY(14px)}}
 
 /* 3. 버튼은 누르면 쏙, 놓으면 통 */
-.btn,.icon,.vbtn,.tabs button,.pill,.mono{transition:transform .22s var(--spring)}
+.icon,.vbtn,.tabs button,.pill,.mono{transition:transform .22s var(--spring)}
 .btn:active,.icon:active,.pill:active,.tabs button:active{transform:scale(.92)!important}
 .mono:active{transform:scale(.85) rotate(-8deg)!important}
 
@@ -1097,7 +1092,7 @@ dialog{border:0;border-radius:28px}
 @keyframes fx-beat{0%,100%{scale:1}50%{scale:1.015}}
 
 /* 9. 카운트인 1·2·3·4 (셋리스트 '처음부터 시작') */
-.fx-count{position:fixed;inset:0;z-index:400;display:grid;place-items:center;cursor:pointer;touch-action:none;background:color-mix(in srgb,var(--bg,#fff) 70%,transparent);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);animation:fx-fade .2s}
+.fx-count{position:fixed;inset:0;z-index:400;display:grid;place-items:center;cursor:pointer;touch-action:none;background:color-mix(in srgb,var(--bg,#fff) 86%,transparent);animation:fx-fade .2s}
 .fx-count b{font-size:160px;font-weight:900;line-height:1;color:var(--red);text-shadow:0 10px 30px color-mix(in srgb,var(--red) 40%,transparent);animation:fx-hit .3s var(--spring)}
 .fx-count em{position:absolute;bottom:calc(40px + var(--safe-b));left:0;right:0;text-align:center;font-style:normal;font-size:13px;font-weight:700;color:var(--mute)}
 .fx-count small{position:absolute;top:calc(50% + 100px);left:0;right:0;text-align:center;font-size:18px;font-weight:800;color:var(--ink-2);letter-spacing:.1em}
@@ -1123,5 +1118,5 @@ dialog{border:0;border-radius:28px}
 .rsvp button.on[data-st=yes]{animation:fx-check .4s var(--spring)}
 
 /* 기기의 '동작 줄이기'나 '재미 효과' 끄기: 효과 전부 멈춤 */
-.fx-off .tabs button.on::before,.fx-off .view,.fx-off .row,.fx-off .picked .selbox,.fx-off .dragghost,.fx-off .row.drop-in,.fx-off .rsvp button{animation:none!important}
+.fx-off .tabs button.on::before,.fx-off .view,.fx-off .row,.fx-off .picked .selbox,.fx-off .dragghost,.fx-off .rsvp button{animation:none!important}
 .fx-off .fx-count,.fx-off .fx-burst,.fx-off .fx-finale{display:none!important}

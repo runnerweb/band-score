@@ -5,7 +5,11 @@
   'use strict';
   const FXK = 'bs-fx';
   const rm = matchMedia('(prefers-reduced-motion: reduce)');
-  const on = () => { try { if (localStorage.getItem(FXK) === 'off') return false; } catch (_) {} return !rm.matches; };
+  const load = (k) => { try { return localStorage.getItem(k) !== 'off'; } catch (_) { return true; } };
+  const store = (k, v) => { try { localStorage.setItem(k, v ? 'on' : 'off'); } catch (_) {} };
+  // 설정값은 한 번 읽어 두고 바꿀 때만 고친다(목록을 그릴 때마다 저장소를 읽지 않게)
+  let pref = load(FXK);
+  const on = () => pref && !rm.matches;
   const sync = () => document.documentElement.classList.toggle('fx-off', !on());
   sync(); if (rm.addEventListener) rm.addEventListener('change', sync);
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -37,7 +41,8 @@
 
   // 드럼 스틱 '딱' 소리: 짧은 잡음(나무 부딪는 소리) + 높은 음이 빨리 떨어지는 울림. 소리 파일 없이 만든다
   const SNDK = 'bs-fx-snd';
-  const sndOn = () => { try { return localStorage.getItem(SNDK) !== 'off'; } catch (_) { return true; } };
+  let snd = load(SNDK);
+  const sndOn = () => snd;
   let ac = null, noise = null;
   function audio() {
     try {
@@ -81,11 +86,15 @@
     document.body.appendChild(ov);
     const timers = [], voices = [];
     const finish = () => {
+      if (counting !== ov) return;
       timers.forEach(clearTimeout);
       for (const v of voices) { try { v.stop(); } catch (_) {} }
       ov.remove(); counting = null; done();
+      // 소리를 다 냈으면 오디오를 쉬게 한다(배터리). 다음 카운트인 때 다시 깨운다
+      setTimeout(() => { if (!counting && ac && ac.state === 'running') ac.suspend().catch(() => {}); }, 300);
     };
-    ov.addEventListener('pointerdown', e => { e.preventDefault(); finish(); });
+    // pointerdown에서 바로 닫으면 뒤따르는 click이 아래 셋리스트 버튼(✕·순서 바꾸기)에 떨어진다 → click으로 닫는다
+    ov.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); finish(); });
     const show = n => {
       const big = ov.querySelector('b'); big.textContent = n; big.style.animation = 'none'; void big.offsetWidth; big.style.animation = '';
       ov.classList.remove('tick'); void ov.offsetWidth; ov.classList.add('tick');
@@ -111,8 +120,10 @@
     burst(innerWidth / 2, innerHeight * .38, 28, 220);
   }
 
-  // 탭을 바꾸면 화면이 떠오르고 목록이 차례로
+  // 탭을 바꾸면 화면이 떠오르고 목록이 차례로 / 일정 '참석'을 누르면 꽃가루
   document.addEventListener('click', e => {
+    const y = e.target.closest('.rsvp button[data-st=yes]');
+    if (y) return void setTimeout(() => burstAt(y, 10, 80), 30);
     const t = e.target.closest('.tabs button[data-tab]'); if (!t || t.classList.contains('on')) return;
     setTimeout(() => {
       const v = $(`#tab-${t.dataset.tab}`); if (!v || !on()) return;
@@ -127,16 +138,16 @@
   const pkey = r => (r.dataset.id || '+') + '|' + r.dataset.folder + '|' + (r.querySelector('[data-act]')?.dataset.act || '');
   function scan() {
     // 폴더 안팎으로 옮긴 곡은 새 곡이 아니다: 한 번이라도 본 곡(파트 포함)은 기억
-    const all = $$('#songList .row[data-id]'), rows = all.filter(r => !r.classList.contains('part'));
-    const fresh = rows.filter(r => !seen.has(r.dataset.id));
+    const all = $$('#songList .row[data-id]'), parts = $$('#songList .row.part, #songList .row.addpart');
+    if (!ready || !on()) { all.forEach(r => seen.add(r.dataset.id)); seenPart = new Set(parts.map(pkey)); return; }
+    const fresh = all.filter(r => !r.classList.contains('part') && !seen.has(r.dataset.id));
     all.forEach(r => seen.add(r.dataset.id));
-    if (ready && fresh.length && fresh.length < 30 && on()) {
+    if (fresh.length && fresh.length < 30) {
       fresh.forEach((r, i) => { r.style.setProperty('--fx-i', Math.min(i, 8)); r.classList.add('fx-new'); setTimeout(() => r.classList.remove('fx-new'), 1500); });
       burstAt($('#fileIn')?.closest('.btn'), 18);
     }
-    const parts = $$('#songList .row.part, #songList .row.addpart');
     let k = 0;
-    if (ready && on()) for (const r of parts) if (!seenPart.has(pkey(r))) { r.style.setProperty('--fx-i', k++); r.classList.add('fx-drop'); }
+    for (const r of parts) if (!seenPart.has(pkey(r))) { r.style.setProperty('--fx-i', k++); r.classList.add('fx-drop'); }
     seenPart = new Set(parts.map(pkey));
   }
   const start = () => {
@@ -146,11 +157,5 @@
   };
   start();
 
-  // 일정 '참석'을 누르면 꽃가루
-  document.addEventListener('click', e => {
-    const b = e.target.closest('.rsvp button[data-st=yes]'); if (!b) return;
-    setTimeout(() => burstAt(b, 10, 80), 30);
-  });
-
-  window.Fx = { on, set(v) { try { localStorage.setItem(FXK, v ? 'on' : 'off'); } catch (_) {} sync(); }, sound: sndOn, setSound(v) { try { localStorage.setItem(SNDK, v ? 'on' : 'off'); } catch (_) {} }, burst, burstAt, countIn, finale, stagger };
+  window.Fx = { on, pref: () => pref, set(v) { pref = !!v; store(FXK, v); sync(); }, sound: sndOn, setSound(v) { snd = !!v; store(SNDK, v); }, burst, burstAt, countIn, finale, stagger };
 })();
