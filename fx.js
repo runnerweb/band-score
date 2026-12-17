@@ -42,30 +42,8 @@
   // 드럼 스틱 '딱' 소리: 짧은 잡음(나무 부딪는 소리) + 높은 음이 빨리 떨어지는 울림. 소리 파일 없이 만든다
   const SNDK = 'bs-fx-snd';
   let snd = load(SNDK);
-  // 소리 장치(AudioContext)는 앱 전체에 하나: 메트로놈과 카운트인이 같이 쓴다.
-  // audio(who)로 빌리고 release(who)로 돌려준다. 아무도 안 쓰면 잠시 뒤 쉬게 해서 배터리를 아낀다
-  let ac = null, noise = null, idle = 0;
-  const users = new Set();
-  function audio(who) {
-    try {
-      // iOS: 기본 오디오 세션은 무음 스위치를 따르므로(ambient) 'playback'으로 바꾼다 (Safari 17+)
-      try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (_) {}
-      ac ||= new (window.AudioContext || window.webkitAudioContext)();
-      clearTimeout(idle); users.add(who);
-      // 쉬게 하는 중(state는 아직 running)일 수도 있으니 빌릴 때마다 깨운다
-      ac.resume().catch(() => {});
-      return ac;
-    } catch (_) { return null; }
-  }
-  function release(who) {
-    users.delete(who); clearTimeout(idle);
-    // 이미 예약해 둔 마지막 소리가 끝날 만큼 기다렸다가
-    idle = setTimeout(() => {
-      if (users.size || !ac || ac.state !== 'running') return;
-      // 쉬는 사이에 누가 다시 빌렸으면 바로 깨운다
-      ac.suspend().then(() => { if (users.size) ac.resume(); }).catch(() => {});
-    }, 300);
-  }
+  // 소리 장치는 audio.js(Snd)에서 빌린다. 메트로놈과 같은 장치 하나
+  let ac = null, noise = null;
   function noiseBuf() {
     if (!noise) {
       const n = Math.floor(ac.sampleRate * 0.06);
@@ -106,7 +84,7 @@
       timers.forEach(clearTimeout);
       for (const v of voices) { try { v.stop(); } catch (_) {} }
       ov.remove(); counting = null;
-      if (ctx) release('count');
+      if (ctx) Snd.release('count');
       done();
     };
     // pointerdown에서 바로 닫으면 뒤따르는 click이 아래 셋리스트 버튼(✕·순서 바꾸기)에 떨어진다 → click으로 닫는다
@@ -117,7 +95,7 @@
       ov.querySelector('small').textContent = ['하나', '둘', '셋', '시작!'][n - 1];
     };
     // 소리는 오디오 시계로 미리 정확히 예약하고, 숫자는 그 시각에 맞춰 바꾼다
-    const lead = 0.15, ctx = snd ? audio('count') : null;
+    const lead = 0.15, ctx = snd && window.Snd ? (ac = Snd.audio('count')) : null;
     const t0 = ctx ? ctx.currentTime + lead : 0;
     for (let i = 0; i < 4; i++) {
       if (ctx) voices.push(...stick(t0 + i * beat / 1000, i === 0));
@@ -173,5 +151,5 @@
     scan(); isReady = true; new MutationObserver(scan).observe(l, { childList: true });
   }
 
-  window.Fx = { on, pref: () => pref, set(v) { pref = !!v; store(FXK, v); sync(); }, audio, release, sound: () => snd, setSound(v) { snd = !!v; store(SNDK, v); }, burst, burstAt, countIn, finale, stagger, ready };
+  window.Fx = { on, pref: () => pref, set(v) { pref = !!v; store(FXK, v); sync(); }, sound: () => snd, setSound(v) { snd = !!v; store(SNDK, v); }, burst, burstAt, countIn, finale, stagger, ready };
 })();
