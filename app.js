@@ -42,20 +42,17 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v86'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v87'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
 
 async function loadAll() {
-  S.songs = await DB.all('songs');
-  S.sets = await DB.all('sets');
-  S.folders = (await DB.get('kv', 'folders')) || [];
-  S.setFolders = (await DB.get('kv', 'setFolders')) || [];
-  S.events = await DB.all('events');
-  S.rsvps = await DB.all('rsvps');
-  S.cfg = (await DB.get('kv', 'cfg')) || {};
-  V.mode = (await DB.get('kv', 'mode')) || (Math.min(screen.width, screen.height) < 600 ? 'width' : 'page');
+  // 첫 화면이 빨리 뜨게 한꺼번에 읽는다
+  const [songs, sets, folders, setFolders, events, rsvps, cfg, mode] = await Promise.all([
+    DB.all('songs'), DB.all('sets'), DB.get('kv', 'folders'), DB.get('kv', 'setFolders'), DB.all('events'), DB.all('rsvps'), DB.get('kv', 'cfg'), DB.get('kv', 'mode')]);
+  Object.assign(S, { songs, sets, folders: folders || [], setFolders: setFolders || [], events, rsvps, cfg: cfg || {} });
+  V.mode = mode || (Math.min(screen.width, screen.height) < 600 ? 'width' : 'page');
 }
 
 /* ---------- 탭 ---------- */
@@ -83,14 +80,17 @@ const byPart = (a, b) => partKey(a) - partKey(b) || partName(a).localeCompare(pa
 const folderParts = f => S.songs.filter(s => folderOf(s) === f).sort(byPart);
 // 셋리스트에서는 폴더 하나가 곡 하나다. 'f:폴더이름'으로 넣고, 열 때 각 멤버의 파트로 바뀐다(myPartOf).
 // songKey: 셋리스트에 넣을 값(폴더 안 악보면 'f:폴더', 아니면 곡 id). 'f:…'는 그대로
-const songKey = id => { const s = songById(id), f = folderOf(s); return f ? 'f:' + f : id; };
+const songKey = id => { const s = songById(id), f = folderOf(s); return f ? folderEntry(f) : id; };
 const folderRep = f => { const p = folderParts(f); return p.length ? myPartOf(p[0].id) : null; };
 // 빈 폴더도 같은 'f:폴더이름'. 나중에 파트 악보를 넣으면 그 악보가 열린다
 const isFE = id => typeof id === 'string' && id.startsWith('f:');
 const entryId = id => (isFE(id) ? folderRep(id.slice(2)) : id);
 const entrySong = id => songById(entryId(id));
 const entryName = id => (isFE(id) ? id.slice(2) : songName(songById(id)));
-const folderEntry = f => 'f:' + f;
+function folderEntry(f) { return 'f:' + f; }
+// 이 폴더에 악보가 하나라도 있나 / '폴더 추가'로 만든 빈 폴더 기록이 있나
+const folderHas = f => S.songs.some(s => folderOf(s) === f);
+const folderKept = f => S.folders.some(x => x.name === f);
 // 셋리스트 항목 고치기: fn(id)가 undefined면 그대로, null이면 빼고, 값이면 바꾼다.
 // 바뀐 항목만 같은 곡이 이미 있을 때 뺀다(일부러 두 번 넣은 앙코르 곡 등은 건드리지 않는다)
 function remapSets(fn) {
@@ -109,7 +109,7 @@ function remapSets(fn) {
   return Promise.all(dirty.map(saveSet));
 }
 // 폴더 이름이 바뀌거나 폴더가 없어지면 셋리스트의 빈 폴더 항목도 고친다(to가 없으면 뺀다)
-const fixSetEntries = (from, to) => remapSets(id => (id === 'f:' + from ? to || null : undefined));
+const fixSetEntries = (from, to) => remapSets(id => (id === folderEntry(from) ? to || null : undefined));
 // 악보를 지우거나(to 없음) 폴더 to로 옮기기('' = 폴더에서 빼기) '전에' 부른다.
 // 폴더 곡은 'f:폴더'로 들어 있어서 파트 하나가 빠져도 그대로다. 파트가 모두 빠질 때만 고친다:
 // 옮기면 옮겨 간 곳(새 폴더, 또는 폴더 없는 내 파트)을 따라가고(빈 폴더로 남더라도),
@@ -119,15 +119,15 @@ function setsLosing(list, to) {
   for (const f of new Set(list.map(folderOf).filter(Boolean))) {
     const parts = folderParts(f);
     if (parts.some(p => !ids.has(p.id))) continue; // 남는 파트가 있다
-    if (del && S.folders.some(x => x.name === f)) continue; // 빈 폴더로 남는다
-    map.set('f:' + f, del ? null : to ? 'f:' + to : myPartOf(parts[0].id));
+    if (del && folderKept(f)) continue; // 빈 폴더로 남는다
+    map.set(folderEntry(f), del ? null : to ? folderEntry(to) : myPartOf(parts[0].id));
   }
   return remapSets(id => {
     if (map.has(id)) return map.get(id);
     if (!del || !ids.has(id)) return undefined;
     // 예전 방식(파트 id)으로 남아 있던 항목: 폴더가 남으면 폴더로, 아니면 빼기
     const f = folderOf(songById(id));
-    return f && !map.has('f:' + f) ? 'f:' + f : null;
+    return f && !map.has(folderEntry(f)) ? folderEntry(f) : null;
   });
 }
 // 악보를 폴더 f로 옮기거나(f가 ''면 폴더에서 빼기) 할 때 셋리스트를 함께 맞춘다. apply()가 곡을 실제로 고치고 저장한다.
@@ -136,7 +136,7 @@ async function refile(list, f, apply) {
   const moving = list.filter(s => folderOf(s) !== f), ids = new Set(moving.map(s => s.id));
   await setsLosing(moving, f);
   await apply();
-  if (f && ids.size) await remapSets(id => (ids.has(id) ? 'f:' + f : undefined));
+  if (f && ids.size) await remapSets(id => (ids.has(id) ? folderEntry(f) : undefined));
 }
 // 예전 셋리스트(폴더 곡을 대표 파트 id로 넣던 것)를 'f:폴더'로 바꾼다. 같은 곡이 두 번 되면 바뀐 쪽만 뺀다.
 // clean: 악보도 빈 폴더 기록도 없는 폴더 항목은 뺀다. 혼자 쓸 때만 켠다.
@@ -145,7 +145,7 @@ async function refile(list, f, apply) {
 const normSets = clean => remapSets(id => {
   if (!isFE(id)) return folderOf(songById(id)) ? songKey(id) : undefined;
   const f = id.slice(2);
-  return clean && !S.songs.some(s => folderOf(s) === f) && !S.folders.some(x => x.name === f) ? null : undefined;
+  return clean && !folderHas(f) && !folderKept(f) ? null : undefined;
 });
 // 악보 지우기(밴드 공유본 포함). 셋리스트에서 폴더 곡이 빠지지 않게 먼저 고친다.
 // 다른 멤버가 지운 것을 받을 때는 셋리스트도 서버에서 오므로 removeLocalSong만 쓴다
@@ -364,7 +364,8 @@ async function renameFolder(sets, old, name) {
     await (sets ? saveSetFolders() : saveFolders());
   } else for (const f of mine) { f.name = name; f.updated = Date.now(); await folderUp(f, sets); }
   let n = 0;
-  if (!sets) await fixSetEntries(old, 'f:' + name);
+  // 빈 폴더면 셋리스트 항목만 바꾼다(파트가 있으면 아래 refile이 옮기면서 함께 바꾼다)
+  if (!sets && !folderHas(old)) await fixSetEntries(old, folderEntry(name));
   if (sets) {
     for (const x of S.sets.filter(x => setFolderOf(x) === old)) { x.folder = name; await saveSet(x); n++; }
     renderSets();
@@ -418,7 +419,7 @@ async function askDelFolder(sets, name) {
 }
 async function unfolderAll(sets, name) {
   if (sets) { for (const x of S.sets.filter(x => setFolderOf(x) === name)) { x.folder = ''; await saveSet(x); } }
-  else { await fixSetEntries(name, folderRep(name)); for (const x of folderParts(name)) { x.folder = ''; delete x.ord; await saveSong(x); } }
+  else { const ps = folderParts(name); await refile(ps, '', async () => { for (const x of ps) { x.folder = ''; delete x.ord; await saveSong(x); } }); }
   await (sets ? delSetFolder(name, true) : delFolder(name, true));
   renderSongs(); renderSets();
   if (!sets && V.open) updateChrome();
@@ -436,8 +437,8 @@ async function delSetFolder(name, quiet) {
   if (Sync.isOn()) for (const f of list.filter(f => f.synced)) { try { await Sync.deleteFolder(f.id, 'set_folders'); } catch (_) {} }
 }
 async function delFolder(name, quiet) {
-  if (!folderParts(name).length) await fixSetEntries(name, null);
-  if (folderParts(name).length) return toast('악보가 들어 있는 폴더는 지울 수 없습니다. 먼저 악보를 빼거나 지우세요');
+  if (folderHas(name)) return toast('악보가 들어 있는 폴더는 지울 수 없습니다. 먼저 악보를 빼거나 지우세요');
+  await fixSetEntries(name, null);
   const list = S.folders.filter(f => f.name === name);
   S.folders = S.folders.filter(f => f.name !== name);
   openFolders.delete(name);
@@ -754,11 +755,11 @@ function pickItems() {
     if (!f) { out.push({ key: s.id, name: s.title, sub: s.artist || '', hay: `${s.title} ${s.artist}` }); continue; }
     if (seen.has(f)) continue; seen.add(f);
     const parts = folderParts(f);
-    out.push({ key: 'f:' + f, name: f, folder: true, sub: `파트 ${parts.length}개 · ${parts.map(partName).join(', ')}`, hay: [f, ...parts.map(p => `${p.title} ${p.artist} ${p.part || ''}`)].join(' ') });
+    out.push({ key: folderEntry(f), name: f, folder: true, sub: `파트 ${parts.length}개 · ${parts.map(partName).join(', ')}`, hay: [f, ...parts.map(p => `${p.title} ${p.artist} ${p.part || ''}`)].join(' ') });
   }
   for (const f of S.folders.map(x => x.name)) {
     if (seen.has(f)) continue; seen.add(f);
-    out.push({ key: 'f:' + f, name: f, folder: true, sub: '빈 폴더 · 나중에 넣는 파트 악보가 열립니다', hay: f });
+    out.push({ key: folderEntry(f), name: f, folder: true, sub: '빈 폴더 · 나중에 넣는 파트 악보가 열립니다', hay: f });
   }
   return out.sort((x, y) => x.name.localeCompare(y.name, 'ko', { numeric: true }));
 }
@@ -803,7 +804,7 @@ $('#pickDlg').addEventListener('close', async () => {
   if ($('#pickDlg').returnValue !== 'ok') return;
   const s = setById(S.openSetId); if (!s) return;
   // 고르는 창 순서(이름순)대로 추가. 폴더는 대표 파트 하나만
-  const ids = pickItems().filter(it => pickSel.has(it.key)).map(it => (it.folder ? folderEntry(it.key.slice(2)) : it.key));
+  const ids = pickItems().filter(it => pickSel.has(it.key)).map(it => it.key);
   const n = pickSel.size;
   pickSel.clear();
   const add = addToSet(s, ids);
@@ -818,7 +819,7 @@ function playSet(id, idx) {
   openEntry(set, idx ?? firstEntry(set));
 }
 // 열 수 있는 항목인가: 빈 폴더·이 기기에 없는 곡이 아니면(파트를 고르지 않고 있는지만 본다)
-const canOpen = id => (isFE(id) ? S.songs.some(s => folderOf(s) === id.slice(2)) : !!songById(id));
+const canOpen = id => (isFE(id) ? folderHas(id.slice(2)) : !!songById(id));
 // from 다음(dir 1)·이전(dir -1)에서 열 수 있는 곡 위치(없으면 -1)
 function entryStep(set, from, dir) {
   for (let i = from + dir; i >= 0 && i < set.songIds.length; i += dir) if (canOpen(set.songIds[i])) return i;
@@ -3877,6 +3878,7 @@ addEventListener('drop', e => {
   // 밴드를 쓰면 받기를 마친 뒤(pullLibrary)에 바꾸고 멤버와 공유한다. 혼자 쓰면 지금
   if (!(S.cfg.url && S.cfg.band)) await normSets(true);
   renderSongs(); renderSets(); renderEvents(); fillCfg(); renderSync();
+  if (window.Fx) Fx.ready(); // 첫 목록은 효과 없이. 이 뒤로 새로 들어오는 곡부터 효과
   setInkSize(S.cfg.inkSize ?? 1, false);
   // 전체화면을 지원하지 않거나(아이폰) 이미 홈 화면 앱이면 전체화면 버튼은 필요 없다
   { const el = document.documentElement; $('#vFull').hidden = STANDALONE || !(el.requestFullscreen || el.webkitRequestFullscreen); }

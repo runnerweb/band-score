@@ -42,6 +42,15 @@
   show.ua = navigator.userAgent;
 })();
 </script>
+<script>
+/* 시작 모션을 보여 줄지 화면을 그리기 전에 정한다. 새로고침 때 모션 화면(빨간 원)이 한순간 그려졌다 사라지는 깜박임 방지 */
+(function () {
+  var off = false, seen = false;
+  try { off = localStorage.getItem('bs-intro') === 'off'; seen = sessionStorage.getItem('bs-intro-seen') === '1'; sessionStorage.setItem('bs-intro-seen', '1'); } catch (e) {}
+  if (off || seen || location.hash === '#play') document.documentElement.className += ' no-intro';
+})();
+</script>
+<style>.no-intro #intro{display:none}</style>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -69,9 +78,8 @@
 <script>
 /* 시작 모션: 앱을 열 때 한 번 (새로고침·업데이트 때는 다시 나오지 않음), 탭하면 건너뜀 */
 (function () {
-  var el = document.getElementById('intro'), off = false, seen = false;
-  try { off = localStorage.getItem('bs-intro') === 'off'; seen = sessionStorage.getItem('bs-intro-seen') === '1'; sessionStorage.setItem('bs-intro-seen', '1'); } catch (e) {}
-  if (off || seen || location.hash === '#play') { el.parentNode.removeChild(el); return; }
+  var el = document.getElementById('intro');
+  if (document.documentElement.classList.contains('no-intro')) { el.parentNode.removeChild(el); return; }
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (reduce) el.className = 'reduce';
   var gone = false;
@@ -113,7 +121,7 @@
     </div>
     <div class="search"><input id="q" type="search" placeholder="곡 제목, 아티스트 검색" aria-label="곡 검색"></div>
     <ul id="songList" class="list"></ul>
-    <div id="songsEmpty" class="empty">
+    <div id="songsEmpty" class="empty" hidden>
       <svg viewBox="0 0 120 90" aria-hidden="true"><rect x="22" y="8" width="56" height="74" rx="4" fill="var(--chip)"/><rect x="40" y="4" width="56" height="74" rx="4" fill="var(--panel)" stroke="var(--line)"/><path d="M48 22h40M48 30h40M48 38h40M48 46h40M48 54h28" stroke="var(--mute)" stroke-width="2" stroke-linecap="round"/><circle cx="92" cy="72" r="12" fill="#e0313f"/><path d="M92 66v12M86 72h12" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>
       <h2>첫 악보를 올려보세요</h2>
       <p><b>PDF 추가</b>를 누르거나 이 화면에 PDF 파일을 끌어다 놓으세요. 악보는 이 기기에 저장되어 합주실 와이파이가 약해도 열립니다.</p>
@@ -124,7 +132,7 @@
     <div id="setIndex">
       <div class="head"><h2>셋리스트<span id="setCount" class="count" hidden></span></h2><button class="btn selbtn" data-sel="sets">선택</button><button id="newSetFolder" class="btn">폴더 추가</button><button id="newSet" class="btn primary">새 셋리스트</button></div>
       <ul id="setList" class="list"></ul>
-      <div id="setsEmpty" class="empty small"><h2>셋리스트가 없습니다</h2><p>합주나 공연 순서대로 곡을 묶어두면, 마지막 페이지에서 다음 곡으로 바로 넘어갑니다.</p></div>
+      <div id="setsEmpty" class="empty small" hidden><h2>셋리스트가 없습니다</h2><p>합주나 공연 순서대로 곡을 묶어두면, 마지막 페이지에서 다음 곡으로 바로 넘어갑니다.</p></div>
     </div>
     <div id="setDetail" hidden>
       <div class="bar">
@@ -139,7 +147,7 @@
         <button id="setDel" class="btn ghost danger">삭제</button>
       </div>
       <ol id="setSongs" class="list numbered"></ol>
-      <div id="setSongsEmpty" class="empty small"><p><b>곡 추가</b>로 이 셋리스트에 곡을 넣으세요.</p></div>
+      <div id="setSongsEmpty" class="empty small" hidden><p><b>곡 추가</b>로 이 셋리스트에 곡을 넣으세요.</p></div>
     </div>
   </section>
 
@@ -162,7 +170,7 @@
     </div>
     <div id="evListWrap">
       <ul id="evList" class="evlist"></ul>
-      <div id="evEmpty" class="empty small"><h2>예정된 합주가 없습니다</h2><p><b>새 일정</b>으로 날짜, 장소, 연습할 셋리스트를 등록하면 멤버들이 참석 여부를 표시할 수 있습니다.</p></div>
+      <div id="evEmpty" class="empty small" hidden><h2>예정된 합주가 없습니다</h2><p><b>새 일정</b>으로 날짜, 장소, 연습할 셋리스트를 등록하면 멤버들이 참석 여부를 표시할 수 있습니다.</p></div>
       <details id="evPast" class="evpast" hidden><summary></summary><ul class="evlist"></ul></details>
     </div>
   </section>

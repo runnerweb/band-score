@@ -42,7 +42,6 @@
   // 드럼 스틱 '딱' 소리: 짧은 잡음(나무 부딪는 소리) + 높은 음이 빨리 떨어지는 울림. 소리 파일 없이 만든다
   const SNDK = 'bs-fx-snd';
   let snd = load(SNDK);
-  const sndOn = () => snd;
   // 소리 장치(AudioContext)는 앱 전체에 하나: 메트로놈과 카운트인이 같이 쓴다.
   // audio(who)로 빌리고 release(who)로 돌려준다. 아무도 안 쓰면 잠시 뒤 쉬게 해서 배터리를 아낀다
   let ac = null, noise = null, idle = 0;
@@ -118,7 +117,7 @@
       ov.querySelector('small').textContent = ['하나', '둘', '셋', '시작!'][n - 1];
     };
     // 소리는 오디오 시계로 미리 정확히 예약하고, 숫자는 그 시각에 맞춰 바꾼다
-    const lead = 0.15, ctx = sndOn() ? audio('count') : null;
+    const lead = 0.15, ctx = snd ? audio('count') : null;
     const t0 = ctx ? ctx.currentTime + lead : 0;
     for (let i = 0; i < 4; i++) {
       if (ctx) voices.push(...stick(t0 + i * beat / 1000, i === 0));
@@ -151,28 +150,28 @@
   }, true);
 
   // 새 곡은 통 튀어 들어오고, 폴더를 열면 파트가 촤르륵
-  const seen = new Set(); let seenPart = new Set(), ready = false;
+  const seen = new Set(); let seenPart = new Set(), isReady = false;
   const pkey = r => (r.dataset.id || '+') + '|' + r.dataset.folder + '|' + (r.querySelector('[data-act]')?.dataset.act || '');
   function scan() {
     // 폴더 안팎으로 옮긴 곡은 새 곡이 아니다: 한 번이라도 본 곡(파트 포함)은 기억
     const all = $$('#songList .row[data-id]'), parts = $$('#songList .row.part, #songList .row.addpart');
-    if (!ready || !on()) { all.forEach(r => seen.add(r.dataset.id)); seenPart = new Set(parts.map(pkey)); return; }
-    const fresh = all.filter(r => !r.classList.contains('part') && !seen.has(r.dataset.id));
-    all.forEach(r => seen.add(r.dataset.id));
-    if (fresh.length && fresh.length < 30) {
-      fresh.forEach((r, i) => { r.style.setProperty('--fx-i', Math.min(i, 8)); r.classList.add('fx-new'); setTimeout(() => r.classList.remove('fx-new'), 1500); });
-      burstAt($('#fileIn')?.closest('.btn'), 18);
+    if (isReady && on()) {
+      const fresh = all.filter(r => !r.classList.contains('part') && !seen.has(r.dataset.id));
+      if (fresh.length && fresh.length < 30) {
+        fresh.forEach((r, i) => { r.style.setProperty('--fx-i', Math.min(i, 8)); r.classList.add('fx-new'); setTimeout(() => r.classList.remove('fx-new'), 1500); });
+        burstAt($('#fileIn')?.closest('.btn'), 18);
+      }
+      let k = 0;
+      for (const r of parts) if (!seenPart.has(pkey(r))) { r.style.setProperty('--fx-i', k++); r.classList.add('fx-drop'); }
     }
-    let k = 0;
-    for (const r of parts) if (!seenPart.has(pkey(r))) { r.style.setProperty('--fx-i', k++); r.classList.add('fx-drop'); }
+    all.forEach(r => seen.add(r.dataset.id));
     seenPart = new Set(parts.map(pkey));
   }
-  const start = () => {
-    const l = $('#songList'); if (!l) return setTimeout(start, 200);
-    // 앱이 처음 목록을 그릴 때는 효과 없이 기억만
-    setTimeout(() => { scan(); ready = true; new MutationObserver(scan).observe(l, { childList: true }); }, 400);
-  };
-  start();
+  // 앱이 첫 목록을 다 그린 뒤 부른다: 그 목록은 효과 없이 기억만 하고, 이 뒤로 바뀌는 것부터 효과
+  function ready() {
+    const l = $('#songList'); if (isReady || !l) return;
+    scan(); isReady = true; new MutationObserver(scan).observe(l, { childList: true });
+  }
 
-  window.Fx = { on, pref: () => pref, set(v) { pref = !!v; store(FXK, v); sync(); }, audio, release, sound: sndOn, setSound(v) { snd = !!v; store(SNDK, v); }, burst, burstAt, countIn, finale, stagger };
+  window.Fx = { on, pref: () => pref, set(v) { pref = !!v; store(FXK, v); sync(); }, audio, release, sound: () => snd, setSound(v) { snd = !!v; store(SNDK, v); }, burst, burstAt, countIn, finale, stagger, ready };
 })();
