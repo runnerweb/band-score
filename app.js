@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v81'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v82'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -3852,6 +3852,10 @@ addEventListener('drop', e => {
   $('#introOn').addEventListener('change', e => { try { localStorage.setItem('bs-intro', e.target.checked ? 'on' : 'off'); } catch (_) {} toast(e.target.checked ? '다음에 앱을 열 때 시작 모션이 나옵니다' : '시작 모션을 껐습니다'); });
   try { $('#fxOn').checked = localStorage.getItem('bs-fx') !== 'off'; } catch (_) { $('#fxOn').checked = true; }
   $('#fxOn').addEventListener('change', e => { if (window.Fx) Fx.set(e.target.checked); toast(e.target.checked ? (Fx.on() ? '재미 효과를 켰습니다' : '이 기기의 \'동작 줄이기\' 설정 때문에 효과가 나오지 않습니다') : '재미 효과를 껐습니다'); });
+  try { $('#fxSnd').checked = localStorage.getItem('bs-fx-snd') !== 'off'; } catch (_) { $('#fxSnd').checked = true; }
+  $('#fxSnd').addEventListener('change', e => { if (window.Fx) Fx.setSound(e.target.checked); toast(e.target.checked ? '카운트인 때 스틱 소리를 냅니다' : '카운트인을 소리 없이 합니다'); });
+  // 들어 보기: 카운트인을 한 번 보여 준다(재미 효과가 꺼져 있으면 안내만)
+  $('#fxSndTry').addEventListener('click', () => { if (!window.Fx) return; if (!Fx.on()) return toast('재미 효과가 꺼져 있어 카운트인이 나오지 않습니다'); Fx.countIn(120, () => toast('이렇게 셋리스트가 시작됩니다')); });
   $('#introPlay').addEventListener('click', () => { try { sessionStorage.removeItem('bs-intro-seen'); localStorage.setItem('bs-intro', 'on'); } catch (_) {} location.reload(); });
 })();
 }

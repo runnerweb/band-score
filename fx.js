@@ -35,7 +35,42 @@
     ul.classList.add('fx-stagger'); setTimeout(() => ul.classList.remove('fx-stagger'), 1200);
   }
 
-  // 셋리스트 시작 전 카운트인 1·2·3·4. 화면을 누르면 바로 시작
+  // 드럼 스틱 '딱' 소리: 짧은 잡음(나무 부딪는 소리) + 높은 음이 빨리 떨어지는 울림. 소리 파일 없이 만든다
+  const SNDK = 'bs-fx-snd';
+  const sndOn = () => { try { return localStorage.getItem(SNDK) !== 'off'; } catch (_) { return true; } };
+  let ac = null, noise = null;
+  function audio() {
+    try {
+      // iOS: 무음 스위치를 따르지 않게(메트로놈과 같은 방식)
+      try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (_) {}
+      ac ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state !== 'running') ac.resume();
+      if (!noise) {
+        const n = Math.floor(ac.sampleRate * 0.06);
+        noise = ac.createBuffer(1, n, ac.sampleRate);
+        const d = noise.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 6);
+      }
+      return ac;
+    } catch (_) { return null; }
+  }
+  function stick(t, accent) {
+    const out = ac.createGain(); out.gain.value = accent ? 1 : 0.8; out.connect(ac.destination);
+    // 딱: 잡음을 2.8kHz 근처로 걸러 짧게
+    const src = ac.createBufferSource(); src.buffer = noise;
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2800; bp.Q.value = 1.4;
+    const ng = ac.createGain(); ng.gain.setValueAtTime(0.9, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    src.connect(bp).connect(ng).connect(out);
+    // 울림: 1.9kHz에서 1.1kHz로 빠르게 내려가는 짧은 음
+    const o = ac.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(1900, t); o.frequency.exponentialRampToValueAtTime(1100, t + 0.03);
+    const og = ac.createGain(); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.55, t + 0.002); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    o.connect(og).connect(out);
+    src.start(t); src.stop(t + 0.07); o.start(t); o.stop(t + 0.08);
+    return [src, o];
+  }
+
+  // 셋리스트 시작 전 카운트인 1·2·3·4(스틱 소리와 함께). 화면을 누르면 바로 시작
   let counting = null;
   function countIn(bpm, done) {
     if (!on()) return done();
@@ -44,17 +79,27 @@
     const ov = document.createElement('div'); ov.className = 'fx-count'; ov.setAttribute('role', 'status');
     ov.innerHTML = '<i class="stick l"></i><i class="stick r"></i><b></b><small>준비…</small><em>누르면 바로 시작</em>';
     document.body.appendChild(ov);
-    let n = 0, t = 0;
-    const finish = () => { clearTimeout(t); ov.remove(); counting = null; done(); };
+    const timers = [], voices = [];
+    const finish = () => {
+      timers.forEach(clearTimeout);
+      for (const v of voices) { try { v.stop(); } catch (_) {} }
+      ov.remove(); counting = null; done();
+    };
     ov.addEventListener('pointerdown', e => { e.preventDefault(); finish(); });
-    const tick = () => {
-      if (++n > 4) return finish();
+    const show = n => {
       const big = ov.querySelector('b'); big.textContent = n; big.style.animation = 'none'; void big.offsetWidth; big.style.animation = '';
       ov.classList.remove('tick'); void ov.offsetWidth; ov.classList.add('tick');
       ov.querySelector('small').textContent = ['하나', '둘', '셋', '시작!'][n - 1];
-      t = setTimeout(tick, beat);
     };
-    counting = ov; t = setTimeout(tick, 150);
+    // 소리는 오디오 시계로 미리 정확히 예약하고, 숫자는 그 시각에 맞춰 바꾼다
+    const lead = 0.15, ctx = sndOn() ? audio() : null;
+    const t0 = ctx ? ctx.currentTime + lead : 0;
+    for (let i = 0; i < 4; i++) {
+      if (ctx) voices.push(...stick(t0 + i * beat / 1000, i === 0));
+      timers.push(setTimeout(() => show(i + 1), lead * 1000 + i * beat));
+    }
+    timers.push(setTimeout(finish, lead * 1000 + 4 * beat));
+    counting = ov;
   }
 
   // 셋리스트를 다 마쳤을 때 한 번
@@ -107,5 +152,5 @@
     setTimeout(() => burstAt(b, 10, 80), 30);
   });
 
-  window.Fx = { on, set(v) { try { localStorage.setItem(FXK, v ? 'on' : 'off'); } catch (_) {} sync(); }, burst, burstAt, countIn, finale, stagger };
+  window.Fx = { on, set(v) { try { localStorage.setItem(FXK, v ? 'on' : 'off'); } catch (_) {} sync(); }, sound: sndOn, setSound(v) { try { localStorage.setItem(SNDK, v ? 'on' : 'off'); } catch (_) {} }, burst, burstAt, countIn, finale, stagger };
 })();
