@@ -53,14 +53,19 @@
       try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (_) {}
       ac ||= new (window.AudioContext || window.webkitAudioContext)();
       clearTimeout(idle); users.add(who);
-      if (ac.state !== 'running') ac.resume();
+      // 쉬게 하는 중(state는 아직 running)일 수도 있으니 빌릴 때마다 깨운다
+      ac.resume().catch(() => {});
       return ac;
     } catch (_) { return null; }
   }
   function release(who) {
     users.delete(who); clearTimeout(idle);
     // 이미 예약해 둔 마지막 소리가 끝날 만큼 기다렸다가
-    idle = setTimeout(() => { if (!users.size && ac && ac.state === 'running') ac.suspend().catch(() => {}); }, 300);
+    idle = setTimeout(() => {
+      if (users.size || !ac || ac.state !== 'running') return;
+      // 쉬는 사이에 누가 다시 빌렸으면 바로 깨운다
+      ac.suspend().then(() => { if (users.size) ac.resume(); }).catch(() => {});
+    }, 300);
   }
   function noiseBuf() {
     if (!noise) {

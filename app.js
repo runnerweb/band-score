@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v85'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v86'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -111,13 +111,15 @@ function remapSets(fn) {
 // 폴더 이름이 바뀌거나 폴더가 없어지면 셋리스트의 빈 폴더 항목도 고친다(to가 없으면 뺀다)
 const fixSetEntries = (from, to) => remapSets(id => (id === 'f:' + from ? to || null : undefined));
 // 악보를 지우거나(to 없음) 폴더 to로 옮기기('' = 폴더에서 빼기) '전에' 부른다.
-// 폴더 곡은 'f:폴더'로 들어 있어서 파트 하나가 빠져도 그대로다. 폴더가 통째로 없어질 때만 고친다:
-// 지우면 셋리스트에서 빼고, 옮기면 옮겨 간 곳(새 폴더, 또는 폴더 없는 내 파트)으로 바꾼다
+// 폴더 곡은 'f:폴더'로 들어 있어서 파트 하나가 빠져도 그대로다. 파트가 모두 빠질 때만 고친다:
+// 옮기면 옮겨 간 곳(새 폴더, 또는 폴더 없는 내 파트)을 따라가고(빈 폴더로 남더라도),
+// 지우면 셋리스트에서 뺀다. 단 빈 폴더로 남는 폴더('폴더 추가'로 만든 것)는 나중에 악보를 넣을 자리로 둔다
 function setsLosing(list, to) {
   const ids = new Set(list.map(s => s.id)), del = to === undefined, map = new Map();
   for (const f of new Set(list.map(folderOf).filter(Boolean))) {
     const parts = folderParts(f);
-    if (parts.some(p => !ids.has(p.id)) || S.folders.some(x => x.name === f)) continue; // 폴더가 남는다
+    if (parts.some(p => !ids.has(p.id))) continue; // 남는 파트가 있다
+    if (del && S.folders.some(x => x.name === f)) continue; // 빈 폴더로 남는다
     map.set('f:' + f, del ? null : to ? 'f:' + to : myPartOf(parts[0].id));
   }
   return remapSets(id => {
@@ -136,8 +138,15 @@ async function refile(list, f, apply) {
   await apply();
   if (f && ids.size) await remapSets(id => (ids.has(id) ? 'f:' + f : undefined));
 }
-// 예전 셋리스트(폴더 곡을 대표 파트 id로 넣던 것)를 'f:폴더'로 바꾼다. 같은 곡이 두 번 되면 바뀐 쪽만 뺀다
-const normSets = () => remapSets(id => (!isFE(id) && folderOf(songById(id)) ? songKey(id) : undefined));
+// 예전 셋리스트(폴더 곡을 대표 파트 id로 넣던 것)를 'f:폴더'로 바꾼다. 같은 곡이 두 번 되면 바뀐 쪽만 뺀다.
+// clean: 악보도 빈 폴더 기록도 없는 폴더 항목은 뺀다. 혼자 쓸 때만 켠다.
+// 밴드에서는 켜지 않는다: 다른 멤버가 폴더를 옮기는 중(셋리스트가 악보보다 먼저 올라감)에 받으면 멀쩡한 곡을 지워 버린다.
+// 그런 항목은 셋리스트에 빈 폴더로 보이고 재생할 때 건너뛰며, ✕로 뺄 수 있다
+const normSets = clean => remapSets(id => {
+  if (!isFE(id)) return folderOf(songById(id)) ? songKey(id) : undefined;
+  const f = id.slice(2);
+  return clean && !S.songs.some(s => folderOf(s) === f) && !S.folders.some(x => x.name === f) ? null : undefined;
+});
 // 악보 지우기(밴드 공유본 포함). 셋리스트에서 폴더 곡이 빠지지 않게 먼저 고친다.
 // 다른 멤버가 지운 것을 받을 때는 셋리스트도 서버에서 오므로 removeLocalSong만 쓴다
 async function deleteSongs(list) {
@@ -911,7 +920,9 @@ async function openSong(id, { page = 1, set = null, idx = 0, remote = false } = 
   if (!$('#audioPanel').hidden && song.audio) audioLoad(song);
   showChrome(!(remote && Date.now() - followTapAt < 6000)); // 방금 따라가기를 켰으면 메뉴를 그대로 둔다
   if (!remote) navOut();
-  if (set && entryId(set.songIds[idx + 1])) loadDoc(entryId(set.songIds[idx + 1])).catch(() => {});
+  // 다음에 열릴 곡(빈 폴더는 건너뜀)을 미리 받아 둔다
+  const ni = set ? entryStep(set, idx, 1) : -1;
+  if (ni >= 0) loadDoc(entryId(set.songIds[ni])).catch(() => {});
   if (!remote && !heavyTold.has(id)) DB.get('files', id).then(b => {
     if (b && b.size / Math.max(1, doc.numPages) > HEAVY && V.song && V.song.id === id) { heavyTold.add(id); toast(`파일이 커서(${mb(b.size)}) 느립니다. 곡 목록의 ⋯ → '가볍게 만들기'로 줄일 수 있습니다`, 5000); }
   }).catch(() => {});
@@ -1099,8 +1110,9 @@ function updateChrome() {
   const set = V.set;
   $('#vSet').hidden = !set;
   if (set) {
-    const pid = set.songIds[V.idx - 1], nid = set.songIds[V.idx + 1];
-    const prev = pid && (entrySong(pid) || { title: entryName(pid) }), next = nid && (entrySong(nid) || { title: entryName(nid) });
+    // 이전·다음 버튼은 실제로 열릴 곡(빈 폴더·없는 곡은 건너뜀)
+    const pi = entryStep(set, V.idx, -1), ni = entryStep(set, V.idx, 1);
+    const prev = pi >= 0 && entrySong(set.songIds[pi]), next = ni >= 0 && entrySong(set.songIds[ni]);
     $('#vSetPos').textContent = `${V.idx + 1} / ${set.songIds.length}곡`;
     $('#vPrevSong').textContent = prev ? '◀ ' + (prev.title || '곡') : '처음 곡';
     $('#vNextSong').textContent = next ? (next.title || '곡') + ' ▶' : '마지막 곡';
@@ -3747,7 +3759,7 @@ async function pullLibrary(quiet) {
       }
       await save();
     }
-    await normSets();
+    await normSets(false);
     await pullEvents();
     if (need.length || !quiet) toast(need.length ? `악보 ${need.length}곡을 받았습니다` : '밴드 악보가 최신 상태입니다');
   } catch (e) {
@@ -3862,7 +3874,8 @@ addEventListener('drop', e => {
 (async () => {
   if (location.hash === '#play') history.replaceState(null, '', location.pathname + location.search);
   await loadAll();
-  await normSets();
+  // 밴드를 쓰면 받기를 마친 뒤(pullLibrary)에 바꾸고 멤버와 공유한다. 혼자 쓰면 지금
+  if (!(S.cfg.url && S.cfg.band)) await normSets(true);
   renderSongs(); renderSets(); renderEvents(); fillCfg(); renderSync();
   setInkSize(S.cfg.inkSize ?? 1, false);
   // 전체화면을 지원하지 않거나(아이폰) 이미 홈 화면 앱이면 전체화면 버튼은 필요 없다

@@ -151,12 +151,14 @@ const Sync = (() => {
       bpm: song.bpm ? Number(song.bpm) : null, memo: song.memo || '', pages: song.pages || null, marks: song.marks || [],
       audio: song.audio && !song.audio.local ? song.audio : null, lyrics: song.lyrics || '', folder: song.folder || '', part: song.part || '', ord: typeof song.ord === 'number' ? song.ord : null, updated_at: new Date(song.updated || Date.now()).toISOString(),
     };
-    let r = await client.from('songs').upsert(row);
+    // 서버가 예전 구조(음원·가사·폴더 칸 없음)면 그 칸만 빼고 저장한다. 서버는 없는 칸을 한 번에 하나씩 알려 주므로
+    // 알려 준 칸을 빼고 다시, 더 이상 없을 때까지. 값이 실제로 있던 칸만 알린다(빈 칸은 잃을 것이 없다)
+    const OPT = [['lyrics', '가사'], ['audio', '음원 정보'], ['folder', '곡 폴더'], ['part', '파트 이름'], ['ord', '파트 순서']];
+    const has = v => v != null && v !== '' && !(Array.isArray(v) && !v.length);
     const missing = [];
-    // 서버가 예전 구조(음원·가사 칸 없음)면 그 칸만 빼고 저장한 뒤 알려준다
-    for (const [col, name] of [['lyrics', '가사'], ['audio', '음원 정보'], ['folder', '곡 폴더'], ['part', '파트 이름'], ['ord', '파트 순서']]) {
-      if (r.error && col in row && new RegExp(`\\b${col}\\b`).test(r.error.message || '')) { delete row[col]; missing.push(name); r = await client.from('songs').upsert(row); }
-    }
+    let r = await client.from('songs').upsert(row);
+    const named = () => r.error && /column/i.test(r.error.message || '') && OPT.find(([col]) => col in row && new RegExp(`'${col}'|"${col}"|\\b${col}\\b column`).test(r.error.message));
+    for (let c; (c = named());) { if (has(row[c[0]])) missing.push(c[1]); delete row[c[0]]; r = await client.from('songs').upsert(row); }
     if (missing.length) {
       ok(r);
       send('lib', {});
