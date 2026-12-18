@@ -1185,3 +1185,5 @@ dialog{border:0;border-radius:28px}
   .calcell .cd{margin-bottom:3px}
   .calcell.today .cd{align-self:center;margin:0 0 4px}}
 @media (prefers-reduced-motion:reduce){.calcell{transition:none}}
+/* 대화상자 자체에 초점이 갈 때(폰에서 자판을 자동으로 띄우지 않으려고) 테두리는 그리지 않는다 */
+dialog:focus{outline:none}

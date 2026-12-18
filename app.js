@@ -7,6 +7,20 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const clone = v => JSON.parse(JSON.stringify(v ?? null));
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+// 폰·태블릿: 화면 자판은 사용자가 입력칸을 직접 누를 때만 뜨게 한다(앱이 알아서 입력칸에 커서를 두지 않음)
+const TOUCH = matchMedia('(pointer: coarse)');
+const typingEl = el => !!el && (el.matches('textarea, [contenteditable]:not([contenteditable=false])') || (el.matches('input') && !/^(checkbox|radio|button|submit|reset|range|color|file|image|hidden)$/.test(el.type)));
+function focusField(el, select = false) {
+  if (!el || TOUCH.matches) return;
+  el.focus();
+  if (select && el.select) el.select();
+}
+// 대화상자를 열 때 브라우저가 첫 입력칸에 커서를 두며 자판을 띄우는 것을 막는다(대화상자 자체에 초점)
+function openDlg(d) {
+  if (TOUCH.matches) { d.tabIndex = -1; d.autofocus = true; }
+  d.showModal();
+  if (TOUCH.matches && typingEl(document.activeElement)) { document.activeElement.blur(); d.focus({ preventScroll: true }); }
+}
 
 const CDN = window.BS_CDN; // 미리보기(demo-index.html)에서만 CDN 사용
 const PDF_OK = typeof window.pdfjsLib !== 'undefined';
@@ -37,12 +51,12 @@ function ask(msg, yes = '확인') {
   $('#askMsg').textContent = msg;
   $('#askYes').textContent = yes;
   d.returnValue = '';
-  d.showModal();
+  openDlg(d);
   return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'yes'), { once: true }));
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v95'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v96'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -304,14 +318,14 @@ function openNf(kind) {
   $('#nfName').value = '';
   $('#nfList').innerHTML = (sets ? allSetFolderNames() : allFolderNames()).map(x => `<option value="${esc(x)}">`).join('');
   $('#nfName').classList.remove('bad');
-  $('#nfDlg').showModal();
-  setTimeout(() => $('#nfName').focus(), 50);
+  openDlg($('#nfDlg'));
+  setTimeout(() => focusField($('#nfName')), 50);
 }
 $('#newFolder').addEventListener('click', () => openNf('songs'));
 $('#newSetFolder').addEventListener('click', () => { if (SEL.kind === 'sets') selEnd(); openNf('sets'); });
 async function nfGo() {
   const name = $('#nfName').value.trim();
-  if (!name) { $('#nfName').classList.add('bad'); $('#nfName').focus(); return toast('곡(폴더) 이름을 입력하세요'); }
+  if (!name) { $('#nfName').classList.add('bad'); focusField($('#nfName')); return toast('곡(폴더) 이름을 입력하세요'); }
   $('#nfDlg').close('ok');
   if ($('#nfDlg').dataset.kind === 'sets') {
     openSetFolders.add(name);
@@ -339,8 +353,8 @@ function openRename(kind, name) {
   fr.dataset.kind = kind; fr.dataset.old = name;
   $('#frName').value = name; $('#frName').classList.remove('bad');
   $('#frMsg').textContent = kind === 'sets' ? '바꾼 이름은 밴드 멤버 모두에게 보입니다.' : '바꾼 이름은 밴드 멤버 모두에게 보입니다. 셋리스트에도 새 이름으로 나옵니다.';
-  fr.showModal();
-  setTimeout(() => { $('#frName').focus(); $('#frName').select(); }, 50);
+  openDlg(fr);
+  setTimeout(() => focusField($('#frName'), true), 50);
 }
 async function frGo() {
   const fr = $('#frDlg'), sets = fr.dataset.kind === 'sets', old = fr.dataset.old, name = $('#frName').value.trim();
@@ -385,7 +399,7 @@ $('#frDel').addEventListener('click', () => { const fr = $('#frDlg'); fr.close()
 function askFolderChoice(msg, allLabel) {
   const d = $('#fdDlg');
   $('#fdMsg').textContent = msg; $('#fdAll').textContent = allLabel;
-  d.returnValue = ''; d.showModal();
+  d.returnValue = ''; openDlg(d);
   return new Promise(res => d.addEventListener('close', () => res(d.returnValue), { once: true }));
 }
 async function askDelFolder(sets, name) {
@@ -475,7 +489,7 @@ function editSong(id, isNew = false) {
   $('#folderList').innerHTML = folderOpts();
   $('#songDel').hidden = isNew;
   showFileInfo(s);
-  $('#songDlg').showModal();
+  openDlg($('#songDlg'));
 }
 const HEAVY = 1.2 * 1048576; // 한 쪽당 이보다 크면 '무거운 파일'(고해상도 스캔·사진)
 async function showFileInfo(s) {
@@ -788,7 +802,7 @@ function pickSongs() {
   $('#pickQ').value = '';
   pickSel.clear();
   renderPick();
-  $('#pickDlg').showModal();
+  openDlg($('#pickDlg'));
 }
 $('#pickQ').addEventListener('input', renderPick);
 $('#pickList').addEventListener('change', e => {
@@ -1361,7 +1375,7 @@ $('#inkClear').addEventListener('click', () => {
   $('#inkClrPage').disabled = !nPage;
   $('#inkClrAll').textContent = `곡 전체 지우기 (${allPages.length}쪽 · ${nAll}개)`;
   $('#inkClrDlg').returnValue = '';
-  $('#inkClrDlg').showModal();
+  openDlg($('#inkClrDlg'));
 });
 $('#inkClrDlg').addEventListener('close', () => {
   const v = $('#inkClrDlg').returnValue; if (v !== 'page' && v !== 'all') return;
@@ -2066,7 +2080,7 @@ function openMarkDlg(id, pos) {
   $('#mkTitle').textContent = m ? '구간 고치기' : `${pos.page}쪽에 구간 추가`;
   $('#mkLabel').value = m ? m.label : '';
   $('#mkDel').hidden = $('#mkMove').hidden = !m;
-  $('#markDlg').showModal();
+  openDlg($('#markDlg'));
 }
 /* 같은 이름이 이미 있으면 번호를 붙인다: Verse → Verse 2 */
 function numbered(label) {
@@ -2462,7 +2476,7 @@ $('#aCollapse').addEventListener('click', () => {
   A.ytEdit = false; renderAudio();
 });
 $('#aYtForm').addEventListener('submit', e => { e.preventDefault(); addYoutube($('#aYtUrl').value); });
-$('#aYtShow').addEventListener('click', () => { A.ytEdit = !A.ytEdit; renderAudio(); if (A.ytEdit) $('#aYtUrl').focus(); });
+$('#aYtShow').addEventListener('click', () => { A.ytEdit = !A.ytEdit; renderAudio(); if (A.ytEdit) focusField($('#aYtUrl')); });
 async function addAudio(file) {
   const s = V.song;
   if (!s || !file) return;
@@ -2779,7 +2793,7 @@ function editEvent(id, date, copyOf) {
   }
   evHolHint();
   $('#evDel').hidden = !e;
-  $('#evDlg').showModal();
+  openDlg($('#evDlg'));
 }
 $('#newEvent').addEventListener('click', () => editEvent(null, evView() === 'cal' && CAL.sel >= kstYmd() ? CAL.sel : null));
 $('#evForm').elements.date.addEventListener('input', evHolHint);
@@ -2852,7 +2866,7 @@ async function removeEvent(x) {
 }
 async function setRsvp(e, status) {
   const name = myName();
-  if (!name) { toast('밴드 연결 탭에서 내 이름(파트)을 먼저 입력하세요', 3500); showTab('settings'); $('#cfgForm [name=name]').focus(); return; }
+  if (!name) { toast('밴드 연결 탭에서 내 이름(파트)을 먼저 입력하세요', 3500); showTab('settings'); focusField($('#cfgForm [name=name]')); return; }
   const key = e.id + '|' + name;
   // 이미 고른 버튼을 한 번 더 누르면 해제 (서버에는 빈 값으로 저장 → 어느 쪽에도 세지 않음)
   const cur = S.rsvps.find(x => x.eventId === e.id && x.name === name);
@@ -3224,7 +3238,7 @@ $('#selGroup').addEventListener('click', () => {
     $('#grpName').placeholder = '예: 12월 공연';
     $('#grpList').innerHTML = allSetFolderNames().map(x => `<option value="${esc(x)}">`).join('');
     $('#grpNote').textContent = `셋리스트 ${list.length}개를 한 폴더로 묶습니다. 이미 있는 폴더 이름을 고르면 그 폴더에 들어갑니다.`;
-    return $('#grpDlg').showModal();
+    return openDlg($('#grpDlg'));
   }
   $('#grpTitle').textContent = '한 곡(폴더)으로 묶기'; $('#grpLbl').textContent = '곡(폴더) 이름'; $('#grpName').placeholder = '';
   const list = [...SEL.ids].map(songById).filter(Boolean); if (!list.length) return;
@@ -3240,7 +3254,7 @@ $('#selGroup').addEventListener('click', () => {
   $('#grpName').value = guess;
   $('#grpList').innerHTML = folderOpts();
   $('#grpNote').textContent = `악보 ${list.length}개를 한 곡(폴더)으로 묶습니다. 파트 이름은 파일 이름에서 짐작해 넣고, 곡 목록의 ⋯ 에서 바꿀 수 있습니다.`;
-  $('#grpDlg').showModal();
+  openDlg($('#grpDlg'));
 });
 $('#grpDlg').addEventListener('close', async () => {
   if ($('#grpDlg').returnValue === 'ok' && SEL.kind === 'sets') {
@@ -3272,7 +3286,7 @@ function openToSet(ids, title) {
   $('#toSetSel').innerHTML = '<option value="">＋ 새 셋리스트 만들기</option>' + sets.map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${s.songIds.length}곡)</option>`).join('');
   $('#toSetSel').value = sets[0] ? sets[0].id : '';
   $('#toSetNote').textContent = ids ? '셋리스트 맨 뒤에 한 곡으로 붙습니다. 셋리스트로 열면 멤버마다 자기 파트 악보가 열립니다.' : '곡 목록 순서대로 맨 뒤에 붙고, 이미 들어 있는 곡은 건너뜁니다. 한 폴더의 파트는 한 곡으로 들어갑니다.';
-  $('#toSetDlg').showModal();
+  openDlg($('#toSetDlg'));
 }
 $('#toSetDlg').addEventListener('close', async () => {
   const fromFolder = toSetIds; toSetIds = null;
@@ -3399,7 +3413,7 @@ function lyEditing(on) {
   if (on && (LOCK || !V.song)) return;
   $('#lyForm').hidden = !on; $('#lyView').hidden = on; $('#lyEdit').hidden = on;
   lyS = on ? V.song : null;
-  if (on) { $('#lyText').value = V.song.lyrics || ''; $('#lyText').focus(); }
+  if (on) { $('#lyText').value = V.song.lyrics || ''; focusField($('#lyText')); }
 }
 /* 고치던 가사를 잃지 않게 저장하고 편집을 닫는다 (곡이 바뀌거나 리더를 따라가게 될 때) */
 async function lyFlush() {
