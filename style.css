@@ -949,7 +949,7 @@ dialog::backdrop{background:#1b1b2a55}
 .selbox{background:var(--panel)}
 .row.picked{background:color-mix(in srgb,var(--red) 10%,transparent)}
 .dragout{background:var(--panel-2)}
-.card,.calcell{background:var(--panel)}
+.card{background:var(--panel)}
 .evmemo,.rsvp{background:var(--bg-2)}
 /* 뷰어: 밝은 회색 무대 위 흰 종이 */
 #viewer{background:var(--stage);color:var(--ink)}
@@ -1160,3 +1160,28 @@ dialog{border:0;border-radius:28px}
   .ev.selrow{grid-template-columns:auto 64px minmax(0,1fr)}
   .ev .evdate b{font-size:26px}
   .ev>.evmain{padding:16px 14px 16px 16px}}
+
+/* ==================== 달력 칸: 작은 티켓 (v91) ==================== */
+/* 위쪽 크림색 띠(날짜) + 점선 + 아래 흰 칸(일정). 점선 양 끝에 반달 홈.
+   홈은 ::before에만 마스크를 씌우고, 그림자는 칸 자체의 filter로 준다(마스크가 그림자를 자르지 않게) */
+.calcell{--stub:30px;--notch:5px;border:0;background:none;isolation:isolate;border-radius:14px;
+  filter:drop-shadow(0 1.5px 0 #f2d9bf) drop-shadow(0 6px 8px #c2733a1c);transition:transform .2s var(--spring,ease)}
+.calcell::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+  background:linear-gradient(90deg,var(--line-2) 50%,#0000 0) 0 calc(var(--stub) - 1px)/6px 1.5px repeat-x,linear-gradient(#fff0e4 0 var(--stub),var(--panel) 0);
+  -webkit-mask:radial-gradient(circle var(--notch) at 0 var(--stub),#0000 96%,#000) left/51% 100% no-repeat,radial-gradient(circle var(--notch) at 100% var(--stub),#0000 96%,#000) right/51% 100% no-repeat;
+  mask:radial-gradient(circle var(--notch) at 0 var(--stub),#0000 96%,#000) left/51% 100% no-repeat,radial-gradient(circle var(--notch) at 100% var(--stub),#0000 96%,#000) right/51% 100% no-repeat}
+.calcell:hover{border:0}
+.calcell:hover::before{background:linear-gradient(90deg,var(--line-2) 50%,#0000 0) 0 calc(var(--stub) - 1px)/6px 1.5px repeat-x,linear-gradient(#ffe6d2 0 var(--stub),var(--bg-2) 0)}
+.calcell:active{transform:scale(.96)}
+.calcell .cd{min-height:calc(var(--stub) - 6px);display:flex;align-items:center;margin-bottom:5px}
+.calcell.today .cd{display:inline-grid;align-self:flex-start;min-height:0;margin:-1px 0 6px -2px}
+.calcell.sel{border:0;box-shadow:none;background:none;filter:drop-shadow(0 0 1px var(--ink)) drop-shadow(0 0 1px var(--ink)) drop-shadow(0 6px 8px #c2733a33)}
+.calcell.sel::before{background:linear-gradient(90deg,#e8a77f 50%,#0000 0) 0 calc(var(--stub) - 1px)/6px 1.5px repeat-x,linear-gradient(#ffd7b8 0 var(--stub),var(--panel) 0)}
+.calcell.red .cd,.calcell.red .ch,.calwk .sun,.cdhead .red{color:#d62828}
+.calcell.blue .cd,.calwk .sat,.cdhead .blue{color:#2f6fd6}
+.calcell.today .cd{color:#fff}
+@media (max-width:700px){
+  .calcell{--stub:29px;--notch:4px;border-radius:11px}
+  .calcell .cd{margin-bottom:3px}
+  .calcell.today .cd{align-self:center;margin:0 0 4px}}
+@media (prefers-reduced-motion:reduce){.calcell{transition:none}}
