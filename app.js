@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v93'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v94'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -2364,8 +2364,8 @@ function audioTick() {
   A.raf = AU.paused ? 0 : requestAnimationFrame(audioTick);
 }
 for (const el of [NA, YTA]) {
-  el.addEventListener('play', () => { if (el !== AU) return; if (!A.raf) A.raf = requestAnimationFrame(audioTick); renderAudio(); });
-  el.addEventListener('pause', () => { if (el === AU) renderAudio(); });
+  el.addEventListener('play', () => { if (el !== AU) return; if (window.Snd) Snd.playing(true); if (!A.raf) A.raf = requestAnimationFrame(audioTick); renderAudio(); });
+  el.addEventListener('pause', () => { if (window.Snd && NA.paused && YTA.paused) Snd.playing(false); if (el === AU) renderAudio(); });
   el.addEventListener('loadedmetadata', () => { if (el !== AU) return; if (el === NA) AU.playbackRate = +$('#aRate').value; renderAudio(); audioTick(); });
   el.addEventListener('timeupdate', () => { if (el === AU && !A.raf) audioTick(); });
   el.addEventListener('ended', () => { if (el !== AU) return; if (A.loop) { AU.currentTime = A.a || 0; AU.play().catch(() => {}); } else renderAudio(); });
@@ -2433,6 +2433,7 @@ addEventListener('resize', debounce(placeYt, 120));
 
 function audioPlay() {
   if (A.loop && A.b != null && (AU.currentTime >= A.b || AU.currentTime < (A.a || 0))) AU.currentTime = A.a || 0;
+  if (window.Snd) Snd.playing(true); // iOS: 무음 스위치와 상관없이, 화면이 잠겨도 나오게
   const p = AU.play();
   if (p) p.catch(e => toast(e.name === 'NotAllowedError' ? '재생 버튼을 한 번 더 눌러주세요' : '재생할 수 없습니다: ' + e.message));
 }
