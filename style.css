@@ -1185,20 +1185,3 @@ dialog{border:0;border-radius:28px}
   .calcell .cd{margin-bottom:3px}
   .calcell.today .cd{align-self:center;margin:0 0 4px}}
 @media (prefers-reduced-motion:reduce){.calcell{transition:none}}
-
-/* ==================== 시작 화면: 눌러서 시작 (v93) ==================== */
-/* 효과음을 켜 두면 모션을 멈춘 채 기다렸다가, 누르는 순간 모션과 시작 소리가 같이 시작한다 */
-#intro.wait .in-wipe,#intro.wait .in-mark,#intro.wait .in-mark *,#intro.wait .in-sub{animation-play-state:paused!important}
-.in-tap{position:absolute;z-index:3;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:4px;
-  border:0;border-radius:999px;padding:18px 34px 16px;background:#fff;color:#c8461a;font:inherit;cursor:pointer;
-  box-shadow:inset 0 -4px 0 #0000001a,inset 0 2px 0 #fff,0 5px 0 #e9c3a6,0 20px 40px -16px #7a3d1288;
-  transition:opacity .2s ease,transform .25s cubic-bezier(.3,1.5,.5,1);animation:inTapPulse 1.6s ease-in-out infinite}
-.in-tap span{font-size:22px;font-weight:900;letter-spacing:-.02em}
-.in-tap small{font-size:12.5px;font-weight:700;color:#8a5a3b}
-.in-tap:active{transform:translate(-50%,-50%) scale(.95)}
-.in-tap:focus-visible{outline:3px solid #fff;outline-offset:4px}
-#intro:not(.wait) .in-tap{opacity:0;pointer-events:none;animation:none}
-@keyframes inTapPulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.04)}}
-#intro.reduce .in-tap{animation:none!important;opacity:1!important}
-#intro.reduce:not(.wait) .in-tap{opacity:0!important}
-#intro.reduce .in-tap{top:auto;bottom:16%;transform:translateX(-50%)!important}

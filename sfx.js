@@ -1,7 +1,7 @@
 /* 효과음: 시작 화면 소리와 버튼·체크·탭을 누를 때의 짧은 소리.
    파일 없이 소리 장치(audio.js의 Snd)로 그 자리에서 만든다.
-   - 시작 화면은 '눌러서 시작'을 누를 때 소리와 모션이 같이 시작한다(index.html이 bs-intro-start를 보낸다).
-     폰·브라우저는 화면을 누르기 전에는 소리를 막으므로, 누르는 그 순간에 소리를 만든다.
+   - 시작 소리는 앱을 열자마자 시작 모션(window.__introT0부터)에 맞춰 낸다.
+     단, 브라우저가 '화면을 누르기 전 소리'를 막으면 나지 않는다(아이폰, 홈 화면에 설치하지 않은 안드로이드 브라우저 등).
    - 악보를 보는 중(뷰어), 메트로놈·카운트인이 울리는 중에는 조용히 한다.
    - iOS에서는 무음 스위치를 따른다(메트로놈과 달리 꺼 두면 안 들린다). */
 (() => {
@@ -32,6 +32,7 @@
   }
   // 말랑한 '뽁': 사인파가 짧게 미끄러지며 사라진다
   function blip(ac, out, t, f0, f1, dur, vol, type = 'sine') {
+    if (t < ac.currentTime) return; // 이미 지난 부분(시작 모션 도중부터 낼 때)
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = type;
     o.frequency.setValueAtTime(f0, t);
@@ -44,6 +45,7 @@
   }
   // 기타 줄을 튕긴 듯한 소리(톱니파 + 닫히는 저역 필터)
   function pluck(ac, out, t, f, dur, vol) {
+    if (t < ac.currentTime) return; // 이미 지난 부분(시작 모션 도중부터 낼 때)
     const o = ac.createOscillator(), o2 = ac.createOscillator(), lp = ac.createBiquadFilter(), g = ac.createGain();
     o.type = 'sawtooth'; o2.type = 'triangle';
     o.frequency.value = f; o2.frequency.value = f * 1.003;
@@ -59,6 +61,7 @@
   const kick = (ac, out, t, vol) => blip(ac, out, t, 150, 45, 0.22, vol);
   // 잡음: 휙(대역 필터가 쓸고 지나감) / 심벌(고역만 남겨 길게)
   function hiss(ac, out, t, dur, vol, type, f0, f1) {
+    if (t < ac.currentTime) return; // 이미 지난 부분(시작 모션 도중부터 낼 때)
     if (!noise || noise.sampleRate !== ac.sampleRate) {
       noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
       const d = noise.getChannelData(0);
@@ -134,9 +137,26 @@
     sound(pick(el));
   }, true);
 
-  // 시작 화면: '눌러서 시작'을 누른 순간(클릭 처리 중) 소리를 낸다. 건너뛰면 소리도 줄인다
-  document.addEventListener('bs-intro-start', () => { introOut = sound('intro'); });
-  document.addEventListener('bs-intro-skip', stopIntro);
+  // 시작 화면: 앱을 열자마자 시작 모션 시각에 맞춰 소리를 낸다. 건너뛰면 소리도 줄인다
+  let skipped = false;
+  document.addEventListener('bs-intro-skip', () => { skipped = true; stopIntro(); });
+  function introAtOpen() {
+    const t0 = window.__introT0;
+    if (t0 == null || !document.getElementById('intro') || quiet()) return;
+    const ac = Snd.audio('ui', { ambient: true });
+    if (!ac) return;
+    let done = false;
+    const go = () => {
+      if (done) return; done = true;
+      const el = (performance.now() - t0) / 1000; // 모션이 이미 지난 시간
+      // 소리가 막혔거나(장치가 안 깨어남), 건너뛰었거나, 모션이 거의 끝났으면 내지 않는다
+      if (ac.state !== 'running' || skipped || !document.getElementById('intro') || el > 3.3 || quiet()) { Snd.release('ui'); return; }
+      introOut = play((a, t, o) => intro(a, t - el, o), SOUNDS.intro[0] - el);
+    };
+    if (ac.state === 'running') go();
+    else { ac.addEventListener('statechange', go, { once: true }); setTimeout(go, 1200); }
+  }
+  introAtOpen();
 
   // 설정 화면의 켜기/끄기와 들어 보기
   const box = document.getElementById('uiSnd'), tryBtn = document.getElementById('uiSndTry');
