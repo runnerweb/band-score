@@ -42,7 +42,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v89'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v90'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -2658,7 +2658,7 @@ function evCard(e, past) {
   const [kn, kc] = kindOf(e), hol = holOf(ymd(s));
   return `<li class="ev${past ? ' past' : ''}" data-id="${esc(e.id)}" style="--k:${kc}">
     <div class="evdate${s.getDay() === 0 || hol.length ? ' sun' : s.getDay() === 6 ? ' sat' : ''}"><span>${s.getMonth() + 1}월</span><b>${s.getDate()}</b><i>${DOW[s.getDay()]}요일</i></div>
-    <div>
+    <div class="evmain">
       <div class="evtitle"><span class="evkind">${esc(kn)}</span>${esc(e.title)} ${dday}</div>
       ${hol.length ? `<div class="evholi">${esc(hol.join(' · '))}</div>` : ''}
       <div class="evmeta">${pad(s.getHours())}:${pad(s.getMinutes())}${e.end ? '–' + esc(e.end) : ''}${e.place ? ' · ' + esc(e.place) : ''}</div>

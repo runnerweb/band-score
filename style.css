@@ -949,8 +949,8 @@ dialog::backdrop{background:#1b1b2a55}
 .selbox{background:var(--panel)}
 .row.picked{background:color-mix(in srgb,var(--red) 10%,transparent)}
 .dragout{background:var(--panel-2)}
-.ev,.card,.calcell{background:var(--panel)}
-.evmemo,.rsvp,.evdate{background:var(--bg-2)}
+.card,.calcell{background:var(--panel)}
+.evmemo,.rsvp{background:var(--bg-2)}
 /* 뷰어: 밝은 회색 무대 위 흰 종이 */
 #viewer{background:var(--stage);color:var(--ink)}
 .vtop,.vbottom{background:color-mix(in srgb,var(--panel) 92%,transparent);border-color:var(--line)}
@@ -1135,3 +1135,28 @@ dialog{border:0;border-radius:28px}
 /* 기기의 '동작 줄이기'나 '재미 효과' 끄기: 효과 전부 멈춤 */
 .fx-off .tabs button.on::before,.fx-off .view,.fx-off .row,.fx-off .picked .selbox,.fx-off .dragghost,.fx-off .rsvp button{animation:none!important}
 .fx-off .fx-count,.fx-off .fx-burst,.fx-off .fx-finale{display:none!important}
+
+/* ==================== 일정 카드: 다음 합주 카드와 같은 티켓 (v90) ==================== */
+/* 왼쪽 떼는 쪽(날짜) + 오른쪽 본문. 둘 사이 위아래에 반달 홈, 가운데 점선 */
+.ev{--notch:12px;grid-template-columns:84px minmax(0,1fr);gap:0;padding:0;border:0;background:none;box-shadow:none;border-radius:22px;
+  filter:drop-shadow(0 2px 0 #f2d9bf) drop-shadow(0 12px 14px #c2733a2e)}
+.ev>.evdate,.ev>.evmain{-webkit-mask:var(--tk-m) top/100% 51% no-repeat,var(--tk-m2) bottom/100% 51% no-repeat;mask:var(--tk-m) top/100% 51% no-repeat,var(--tk-m2) bottom/100% 51% no-repeat}
+.ev>.evdate{--tk-m:radial-gradient(circle var(--notch) at 100% 0,#0000 98%,#000);--tk-m2:radial-gradient(circle var(--notch) at 100% 100%,#0000 98%,#000);
+  align-self:stretch;border:0;border-radius:22px 0 0 22px;background:#fff0e4;justify-content:flex-start;gap:3px;padding:20px 6px;overflow:visible}
+.ev .evdate span{width:auto;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:900;color:#fff;background:var(--k,var(--red));box-shadow:inset 0 -2px 0 #0000001f}
+.ev .evdate b{font-size:32px;font-weight:900;color:var(--ink);margin-top:6px}
+.ev .evdate i{font-size:12px;font-weight:800;color:var(--ink-2)}
+.ev .evdate.sun b,.ev .evdate.sun i{color:#d62828}
+.ev .evdate.sat b,.ev .evdate.sat i{color:#2f6fd6}
+.ev>.evmain{--tk-m:radial-gradient(circle var(--notch) at 0 0,#0000 98%,#000);--tk-m2:radial-gradient(circle var(--notch) at 0 100%,#0000 98%,#000);
+  border-radius:0 22px 22px 0;padding:18px 18px 18px 20px;
+  background:linear-gradient(var(--line-2) 50%,#0000 0) 0 calc(var(--notch) + 4px)/2px 8px repeat-y,var(--panel)}
+.ev.picked{border:0;box-shadow:none;filter:drop-shadow(0 0 1px var(--red)) drop-shadow(0 0 1px var(--red)) drop-shadow(0 12px 14px #c2733a2e)}
+.ev.picked>.evmain{background:linear-gradient(var(--line-2) 50%,#0000 0) 0 calc(var(--notch) + 4px)/2px 8px repeat-y,color-mix(in srgb,var(--red) 7%,var(--panel))}
+.ev.selrow{grid-template-columns:auto 84px minmax(0,1fr)}
+.ev.selrow .selbox{margin-right:10px}
+@media (max-width:600px){
+  .ev{grid-template-columns:64px minmax(0,1fr)}
+  .ev.selrow{grid-template-columns:auto 64px minmax(0,1fr)}
+  .ev .evdate b{font-size:26px}
+  .ev>.evmain{padding:16px 14px 16px 16px}}
