@@ -56,7 +56,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v97'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v98'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -709,9 +709,13 @@ function renderSets() {
   }
   if (document.activeElement !== $('#setName')) $('#setName').value = open.id === freshSet ? '' : open.name;
   $('#setSongs').innerHTML = open.songIds.map((id, i) => {
+    // 셋리스트의 곡은 모두 폴더로 보인다: 📁 폴더 이름 + 파트 목록(키·BPM)
     const s = entrySong(id), nm = entryName(id), empty = isFE(id) && !s;
+    const f = isFE(id) ? id.slice(2) : folderOf(s), parts = f ? folderParts(f) : [];
+    const sub = empty ? '빈 폴더 · 악보 넣으면 열림'
+      : [parts.length && `파트 ${parts.length}개 · ${parts.map(partName).join(', ')}`, s?.key && '키 ' + s.key, s?.bpm && s.bpm + ' BPM'].filter(Boolean).join(' · ');
     return `<li class="row${empty ? ' efold' : ''}" data-i="${i}" data-id="${i}">
-      <button class="open" data-act="play"><span class="t">${empty ? '📁 ' : ''}${esc(nm || '(이 기기에 없는 곡)')}</span><span class="sub">${empty ? '빈 폴더 · 악보 넣으면 열림' : esc([s?.key && '키 ' + s.key, s?.bpm && s.bpm + ' BPM'].filter(Boolean).join(' · '))}</span></button>
+      <button class="open" data-act="play"><span class="t">📁 ${esc(nm || '(이 기기에 없는 곡)')}</span><span class="sub">${esc(sub)}</span></button>
       <button class="icon" data-act="up" aria-label="위로" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button class="icon" data-act="down" aria-label="아래로" ${i === open.songIds.length - 1 ? 'disabled' : ''}>↓</button>
       <button class="icon" data-act="rm" aria-label="빼기">✕</button>
