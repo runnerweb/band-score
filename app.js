@@ -56,7 +56,7 @@ function ask(msg, yes = '확인') {
 }
 
 /* ---------- 상태 ---------- */
-const APP_VERSION = 'v96'; // sw.js의 VERSION과 같이 올린다
+const APP_VERSION = 'v97'; // sw.js의 VERSION과 같이 올린다
 const S = { songs: [], sets: [], folders: [], setFolders: [], events: [], rsvps: [], evErr: '', cfg: {}, openSetId: null };
 const songById = id => S.songs.find(s => s.id === id);
 const setById = id => S.sets.find(s => s.id === id);
@@ -170,6 +170,19 @@ async function deleteSongs(list) {
     if (s.synced && Sync.isOn()) { try { await Sync.deleteSong(s.id); } catch (e) { toast(`'${s.title}' 밴드에서 지우지 못했습니다: ${e.message}`); } }
     await removeLocalSong(s.id);
   }
+}
+// 셋리스트는 곡 폴더로만 담는다. 폴더 없는 낱개 곡은 곡 제목과 같은 이름의 폴더로 정리한 뒤 넣는다
+// (같은 이름 폴더가 이미 있으면 그 폴더의 파트로 들어간다. 셋리스트 안의 옛 항목도 'f:폴더'로 함께 바뀐다)
+const looseName = s => (s.title || '').trim() || '제목 없음';
+async function folderize(ids) {
+  const loose = [...new Set(ids)].map(id => !isFE(id) && songById(id)).filter(s => s && !folderOf(s));
+  for (const s of loose) await moveToFolder([s], looseName(s));
+  return loose.length;
+}
+// 셋리스트에 남아 있는 낱개 곡 항목(예전에 넣은 것)을 폴더로 정리한다
+async function folderizeSets() {
+  const ids = S.sets.flatMap(st => st.songIds).filter(id => !isFE(id));
+  if (ids.length && await folderize(ids)) { renderSongs(); renderSets(); }
 }
 function addToSet(set, ids) {
   const have = new Set(set.songIds.map(songKey)), add = [];
@@ -766,7 +779,7 @@ function pickItems() {
   const seen = new Set(), out = [];
   for (const s of S.songs) {
     const f = folderOf(s);
-    if (!f) { out.push({ key: s.id, name: s.title, sub: s.artist || '', hay: `${s.title} ${s.artist}` }); continue; }
+    if (!f) { out.push({ key: s.id, name: looseName(s), folder: true, sub: `새 폴더로 정리해서 넣습니다${s.artist ? ' · ' + s.artist : ''}`, hay: `${s.title} ${s.artist}` }); continue; }
     if (seen.has(f)) continue; seen.add(f);
     const parts = folderParts(f);
     out.push({ key: folderEntry(f), name: f, folder: true, sub: `파트 ${parts.length}개 · ${parts.map(partName).join(', ')}`, hay: [f, ...parts.map(p => `${p.title} ${p.artist} ${p.part || ''}`)].join(' ') });
@@ -821,8 +834,9 @@ $('#pickDlg').addEventListener('close', async () => {
   const ids = pickItems().filter(it => pickSel.has(it.key)).map(it => it.key);
   const n = pickSel.size;
   pickSel.clear();
+  await folderize(ids);
   const add = addToSet(s, ids);
-  renderSets(); await saveSet(s);
+  renderSongs(); renderSets(); await saveSet(s);
   if (n) toast(add.length ? `${add.length}곡을 추가했습니다${add.length < n ? ` (${n - add.length}곡은 이미 있음)` : ''}` : '모두 이미 들어 있는 곡입니다');
 });
 function playSet(id, idx) {
@@ -3285,7 +3299,7 @@ function openToSet(ids, title) {
   $('#toSetTitle').textContent = title;
   $('#toSetSel').innerHTML = '<option value="">＋ 새 셋리스트 만들기</option>' + sets.map(s => `<option value="${esc(s.id)}">${esc(s.name)} (${s.songIds.length}곡)</option>`).join('');
   $('#toSetSel').value = sets[0] ? sets[0].id : '';
-  $('#toSetNote').textContent = ids ? '셋리스트 맨 뒤에 한 곡으로 붙습니다. 셋리스트로 열면 멤버마다 자기 파트 악보가 열립니다.' : '곡 목록 순서대로 맨 뒤에 붙고, 이미 들어 있는 곡은 건너뜁니다. 한 폴더의 파트는 한 곡으로 들어갑니다.';
+  $('#toSetNote').textContent = ids ? '셋리스트 맨 뒤에 한 곡(폴더)으로 붙습니다. 셋리스트로 열면 멤버마다 자기 파트 악보가 열립니다.' : '곡 목록 순서대로 폴더 단위로 맨 뒤에 붙고, 이미 들어 있는 곡은 건너뜁니다. 폴더 없는 곡은 같은 이름의 폴더로 정리해서 넣습니다.';
   openDlg($('#toSetDlg'));
 }
 $('#toSetDlg').addEventListener('close', async () => {
@@ -3293,15 +3307,17 @@ $('#toSetDlg').addEventListener('close', async () => {
   if ($('#toSetDlg').returnValue !== 'ok' || (!fromFolder && SEL.kind !== 'songs')) return;
   // 화면에 보이는 순서(제목순)대로. 같은 폴더의 파트는 한 곡으로
   const order = fromFolder || SEL_ROWS.songs().map(r => r.dataset.id).filter(id => SEL.ids.has(id));
-  const keys = new Set(order.map(songKey)).size;
   let set = setById($('#toSetSel').value);
   if (!set) {
     const d = new Date();
     set = { id: uid(), name: `${d.getMonth() + 1}월 ${d.getDate()}일 합주`, songIds: [], updated: Date.now(), synced: false };
     S.sets.push(set);
   }
+  await folderize(order);
+  const keys = new Set(order.map(songKey)).size;
   const add = addToSet(set, order);
   await saveSet(set);
+  renderSongs();
   if (!fromFolder) selEnd();
   renderSets();
   toast(add.length ? `'${set.name}'에 ${add.length}곡을 추가했습니다${add.length < keys ? ` (${keys - add.length}곡은 이미 있음)` : ''}` : (fromFolder ? `'${set.name}'에 이미 들어 있는 곡입니다` : '모두 이미 들어 있는 곡입니다'));
@@ -3782,6 +3798,7 @@ async function pullLibrary(quiet) {
       await save();
     }
     await normSets(false);
+    await folderizeSets();
     await pullEvents();
     if (need.length || !quiet) toast(need.length ? `악보 ${need.length}곡을 받았습니다` : '밴드 악보가 최신 상태입니다');
   } catch (e) {
@@ -3897,7 +3914,7 @@ addEventListener('drop', e => {
   if (location.hash === '#play') history.replaceState(null, '', location.pathname + location.search);
   await loadAll();
   // 밴드를 쓰면 받기를 마친 뒤(pullLibrary)에 바꾸고 멤버와 공유한다. 혼자 쓰면 지금
-  if (!(S.cfg.url && S.cfg.band)) await normSets(true);
+  if (!(S.cfg.url && S.cfg.band)) { await normSets(true); await folderizeSets(); }
   renderSongs(); renderSets(); renderEvents(); fillCfg(); renderSync();
   if (window.Fx) Fx.ready(); // 첫 목록은 효과 없이. 이 뒤로 새로 들어오는 곡부터 효과
   setInkSize(S.cfg.inkSize ?? 1, false);

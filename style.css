@@ -1187,3 +1187,4 @@ dialog{border:0;border-radius:28px}
 @media (prefers-reduced-motion:reduce){.calcell{transition:none}}
 /* 대화상자 자체에 초점이 갈 때(폰에서 자판을 자동으로 띄우지 않으려고) 테두리는 그리지 않는다 */
 dialog:focus{outline:none}
+.pickhint{margin:2px 2px 10px;font-size:13px}
